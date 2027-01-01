@@ -56,53 +56,53 @@ function buildTradeHistory(data){
  const c=data.map(x=>x.c),e20=ema(c,20),e50=ema(c,50),mc=macd(c);
  const feeRate=.0006,slipRate=.0002;
  function setupAt(i){
-  if(i<55||i>=data.length)return null;
+  if(i<55||i>=data.length-1)return null;
   const x=data[i],prev=data[i-1],hist=mc.h[i],prevHist=mc.h[i-1];
   const volBase=data.slice(i-20,i).reduce((z,v)=>z+(v.v||0),0)/20,vr=volBase>0?(x.v||0)/volBase:0;
   const rv=rsi(c.slice(0,i+1));
   const tr=data.slice(i-13,i+1).map((v,j)=>{const pc=data[i-14+j]?.c??v.o;return Math.max(v.h-v.l,Math.abs(v.h-pc),Math.abs(v.l-pc))});
   const atr=tr.reduce((z,v)=>z+v,0)/tr.length;
   const recent=data.slice(i-7,i+1),swingLow=Math.min(...recent.map(v=>v.l)),swingHigh=Math.max(...recent.map(v=>v.h));
-  // 趋势方向 + 回踩EMA20后收回 + 前一根结构突破 + MACD/RSI/成交量共同确认。
   const long=e20[i]>e50[i]&&e20[i]>e20[i-3]&&x.l<=e20[i]+atr*.18&&x.c>e20[i]&&x.c>prev.h&&hist>0&&hist>prevHist&&rv>=50&&rv<=68&&vr>=1.05;
   const short=e20[i]<e50[i]&&e20[i]<e20[i-3]&&x.h>=e20[i]-atr*.18&&x.c<e20[i]&&x.c<prev.l&&hist<0&&hist<prevHist&&rv>=32&&rv<=50&&vr>=1.05;
   if(!long&&!short)return null;
-  const dir=long?1:-1,entry=data[i+1]?.o??x.c;
-  let stop=dir===1?Math.min(swingLow,entry-atr*1.25):Math.max(swingHigh,entry+atr*1.25);
-  const risk=Math.abs(entry-stop);
+  const dir=long?1:-1,entry=data[i+1].o;
+  const stop=dir===1?Math.min(swingLow,entry-atr*1.25):Math.max(swingHigh,entry+atr*1.25),risk=Math.abs(entry-stop);
   if(!(risk>0&&risk/entry<=.03&&risk>=atr*.55))return null;
   return{dir,entry,stop,risk,tp1:entry+dir*risk,tp2:entry+dir*risk*2,atr,score:85+(vr>=1.5?3:0)+(rv>=54&&rv<=64?2:0)};
  }
  for(let i=55;i<data.length-1;i++){
-  const next=data[i+1];
+  const bar=data[i+1];
   if(!trade){
    const plan=setupAt(i);
    if(plan){trade={...plan,be:false};marks.push({type:'entry',dir:trade.dir,idx:i+1,price:trade.entry,stop:trade.stop,tp1:trade.tp1,tp2:trade.tp2,score:trade.score});}
+  }
+  if(!trade)continue;
+  // 入场K线也参与止损/止盈检查；同一根K线同时触及止损与止盈时止损优先。
+  const stopHit=trade.dir===1?bar.l<=trade.stop:bar.h>=trade.stop;
+  const tp1Hit=trade.dir===1?bar.h>=trade.tp1:bar.l<=trade.tp1;
+  const tp2Hit=trade.dir===1?bar.h>=trade.tp2:bar.l<=trade.tp2;
+  let exit=null,reason='';
+  if(stopHit){exit=trade.stop;reason=trade.be?'保本':'止损';}
+  else if(tp2Hit){exit=trade.tp2;reason='TP2';}
+  else if(tp1Hit&&!trade.be){trade.be=true;trade.stop=trade.entry;marks.push({type:'protect',dir:trade.dir,idx:i+1,price:trade.entry});}
+  if(exit!==null){
+   const gross=(exit-trade.entry)*trade.dir/trade.risk,cost=trade.entry*(feeRate*2+slipRate*2)/trade.risk,net=gross-cost;
+   marks.push({type:'exit',dir:trade.dir,idx:i+1,price:exit,reason});results.push(net);closed++;if(net>0)wins++;else losses++;netR+=net;trade=null;
   }else{
-   const stopHit=trade.dir===1?next.l<=trade.stop:next.h>=trade.stop;
-   const tp1Hit=trade.dir===1?next.h>=trade.tp1:next.l<=trade.tp1;
-   const tp2Hit=trade.dir===1?next.h>=trade.tp2:next.l<=trade.tp2;
-   let exit=null,reason='';
-   if(stopHit){exit=trade.stop;reason=trade.be?'保本':'止损';}
-   else if(tp2Hit){exit=trade.tp2;reason='TP2';}
-   else if(tp1Hit&&!trade.be){trade.be=true;trade.stop=trade.entry;marks.push({type:'protect',dir:trade.dir,idx:i+1,price:trade.entry});}
-   if(exit!==null){
-    const gross=(exit-trade.entry)*trade.dir/trade.risk,cost=trade.entry*(feeRate*2+slipRate*2)/trade.risk,net=gross-cost;
-    marks.push({type:'exit',dir:trade.dir,idx:i+1,price:exit,reason});results.push(net);closed++;if(net>0)wins++;else losses++;netR+=net;trade=null;
-   }else{
-    const opposite=trade.dir===1?(e20[i]<e50[i]||mc.h[i]<0):(e20[i]>e50[i]||mc.h[i]>0);
-    if(opposite){const exit=next.c,gross=(exit-trade.entry)*trade.dir/trade.risk,cost=trade.entry*(feeRate*2+slipRate*2)/trade.risk,net=gross-cost;marks.push({type:'exit',dir:trade.dir,idx:i+1,price:exit,reason:'趋势失效'});results.push(net);closed++;if(net>0)wins++;else losses++;netR+=net;trade=null;}
-   }
+   const opposite=trade.dir===1?(e20[i]<e50[i]||mc.h[i]<0):(e20[i]>e50[i]||mc.h[i]>0);
+   if(opposite){const exit=bar.c,gross=(exit-trade.entry)*trade.dir/trade.risk,cost=trade.entry*(feeRate*2+slipRate*2)/trade.risk,net=gross-cost;marks.push({type:'exit',dir:trade.dir,idx:i+1,price:exit,reason:'趋势失效'});results.push(net);closed++;if(net>0)wins++;else losses++;netR+=net;trade=null;}
   }
  }
- // 只用最新一根已收盘K线确认信号；下一根K线作为可执行参考，不使用未收盘数据制造信号。
  const lastClosed=data.length-2,latestSetup=lastClosed>=55?setupAt(lastClosed):null;
  let activePlan=null;
  if(latestSetup&&data.at(-1)){
   const current=data.at(-1).c,drift=Math.abs(current-latestSetup.entry)/latestSetup.risk;
   if(drift<=.45)activePlan={...latestSetup,entry:data.at(-1).o,idx:data.length-1};
  }
- let avgR=closed?netR/closed:0,equity=0,peak=0,maxDrawdown=0,streak=0,maxLosingStreak=0;for(const v of results){equity+=v;peak=Math.max(peak,equity);maxDrawdown=Math.max(maxDrawdown,peak-equity);streak=v<0?streak+1:0;maxLosingStreak=Math.max(maxLosingStreak,streak)}\n return{marks,wins,losses,closed,netR,avgR,maxDrawdown,maxLosingStreak,results,open:trade,ready:true,activePlan};
+ const avgR=closed?netR/closed:0;let equity=0,peak=0,maxDrawdown=0,streak=0,maxLosingStreak=0;
+ for(const v of results){equity+=v;peak=Math.max(peak,equity);maxDrawdown=Math.max(maxDrawdown,peak-equity);streak=v<0?streak+1:0;maxLosingStreak=Math.max(maxLosingStreak,streak)}
+ return{marks,wins,losses,closed,netR,avgR,maxDrawdown,maxLosingStreak,results,open:trade,ready:true,activePlan};
 }
 function calculateSupportResistance(data){
  const src=data.slice(-240,-1),last=data.at(-1)?.c;
