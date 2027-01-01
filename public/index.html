@@ -105,8 +105,11 @@ function calculateSupportResistance(data){
   const strength=touches*2+pivotCount+Math.min(3,rejections)+recency+Math.min(2,volumeScore*.25);
   candidates.push({price:center,type:g.type,count:touches,pivots:pivotCount,strength,age});
  }
- const pick=(type,arr)=>candidates.filter(x=>x.type===type&&(type==='S'?x.price<last:x.price>last))
-  .sort((a,b)=>Math.abs(a.price-last)-Math.abs(b.price-last)||b.strength-a.strength).slice(0,3);
+ // 不再固定数量：返回所有通过强度筛选、且位于现价对应一侧的有效结构位。
+ // 绘图阶段再按当前可视价格区间过滤，因此缩放/拖动图表时自然显示对应区域。
+ const pick=type=>candidates
+  .filter(x=>x.type===type&&(type==='S'?x.price<last:x.price>last))
+  .sort((a,b)=>a.price-b.price);
  return{supports:pick('S'),resistances:pick('R')};
 }
 function draw(){
