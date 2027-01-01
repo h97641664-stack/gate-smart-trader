@@ -42,7 +42,7 @@ function buildTradeHistory(data){
  const marks=[];let trade=null,wins=0,losses=0,closed=0,netR=0;
  if(data.length<65)return{marks,wins,losses,closed,netR,ready:false};
  const c=data.map(x=>x.c),e20=ema(c,20),e50=ema(c,50),mc=macd(c);
- const feeRate=.0006,slipRate=.0004;
+ const feeRate=.0006,slipRate=.0002;
  for(let i=55;i<data.length-1;i++){
   const x=data[i],n=data[i+1],hist=mc.h[i],prev=mc.h[i-1];
   const base=data.slice(i-20,i).reduce((z,v)=>z+v.v,0)/20,vr=base?x.v/base:0,rv=rsi(c.slice(0,i+1));
