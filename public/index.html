@@ -14,7 +14,26 @@ function macd(a){let x=ema(a,12),y=ema(a,26),m=a.map((v,i)=>x[i]-y[i]),s=ema(m,9
 function ticker(){return ts.find(x=>x.contract===symbol)||{}}
 function head(){let t=ticker(),p=+t.last,c=+t.change_percentage;$('sym').textContent=symbol;$('price').textContent=fmt(p,8);$('change').textContent=(c>=0?'+':'')+fmt(c,2)+'%';$('change').className=c>=0?'up':'down';$('turnover').textContent=fmt(+t.volume_24h*p/1e6,2)+'M';$('entry').value=p||''}
 async function loadTs(){let [a,b]=await Promise.all([api('tickers'),api('contracts')]),names=new Set(b.map(x=>x.name));ts=a.filter(x=>x.contract?.endsWith('_USDT')&&names.has(x.contract));radar();renderWatch();renderCoinSearch()}
-async function loadBars(){say('加载 '+symbol+'…');let a=await api('candles',{contract:symbol,interval:$('interval').value,limit:240});if(!Array.isArray(a))throw Error(a?.label||a?.message||a?.error||'K线接口返回格式异常');bars=a.map(x=>{if(Array.isArray(x))return{t:+x[0],v:+x[1],c:+x[2],h:+x[3],l:+x[4],o:+x[5]};if(x&&typeof x==='object')return{t:+(x.t??x.time??x.timestamp),v:+(x.v??x.volume??x.sum??0),c:+x.c,h:+x.h,l:+x.l,o:+x.o};return null}).filter(x=>x&&Number.isFinite(x.c)&&Number.isFinite(x.o)&&Number.isFinite(x.h)&&Number.isFinite(x.l)&&x.c>0&&x.h>0&&x.l>0).sort((x,y)=>(x.t||0)-(y.t||0));if(bars.length<2)throw Error('K线数据为空或格式无法识别');offset=0;head();draw();say('K线已更新 '+bars.length+' 根 · '+new Date().toLocaleTimeString())}
+let klineSocket=null,klineRetry=null,klineGeneration=0;
+function stopKlineStream(){klineGeneration++;if(klineRetry){clearTimeout(klineRetry);klineRetry=null}if(klineSocket){try{klineSocket.onclose=null;klineSocket.close()}catch(e){}klineSocket=null}}
+function startKlineStream(){
+ stopKlineStream();const generation=klineGeneration,contract=symbol,interval=$('interval').value;
+ const connect=()=>{if(generation!==klineGeneration||document.visibilityState!=='visible')return;
+  try{const ws=new WebSocket('wss://fx-ws.gateio.ws/v4/ws/usdt');klineSocket=ws;
+   ws.onopen=()=>{if(generation!==klineGeneration){ws.close();return}ws.send(JSON.stringify({time:Math.floor(Date.now()/1000),channel:'futures.candlesticks',event:'subscribe',payload:[interval,contract]}));say('实时K线已连接 · '+contract+' · '+interval)};
+   ws.onmessage=e=>{if(generation!==klineGeneration)return;let m;try{m=JSON.parse(e.data)}catch(err){return}if(m.channel!=='futures.candlesticks'||m.event!=='update'||!Array.isArray(m.result))return;
+    for(const raw of m.result){const candle={t:+raw.t,v:+raw.v||0,c:+raw.c,h:+raw.h,l:+raw.l,o:+raw.o};if(!Number.isFinite(candle.t)||![candle.c,candle.h,candle.l,candle.o].every(Number.isFinite)||candle.c<=0)continue;
+     const last=bars[bars.length-1];if(last&&last.t===candle.t){bars[bars.length-1]=candle}else if(!last||candle.t>last.t){bars.push(candle);if(offset>0)offset++}
+    }
+    if(bars.length){const last=bars.at(-1);$('price').textContent=fmt(last.c,pricePrecision(last.c));draw()}
+   };
+   ws.onerror=()=>{if(generation===klineGeneration)say('实时行情连接异常，正在重连…')};
+   ws.onclose=()=>{if(generation===klineGeneration){say('实时行情断开，3秒后重连…');klineRetry=setTimeout(connect,3000)}};
+  }catch(e){if(generation===klineGeneration)klineRetry=setTimeout(connect,3000)}
+ };
+ connect();
+}
+async function loadBars(){say('加载 '+symbol+'…');let a=await api('candles',{contract:symbol,interval:$('interval').value,limit:240});if(!Array.isArray(a))throw Error(a?.label||a?.message||a?.error||'K线接口返回格式异常');bars=a.map(x=>{if(Array.isArray(x))return{t:+x[0],v:+x[1],c:+x[2],h:+x[3],l:+x[4],o:+x[5]};if(x&&typeof x==='object')return{t:+(x.t??x.time??x.timestamp),v:+(x.v??x.volume??x.sum??0),c:+x.c,h:+x.h,l:+x.l,o:+x.o};return null}).filter(x=>x&&Number.isFinite(x.c)&&Number.isFinite(x.o)&&Number.isFinite(x.h)&&Number.isFinite(x.l)&&x.c>0&&x.h>0&&x.l>0).sort((x,y)=>(x.t||0)-(y.t||0));if(bars.length<2)throw Error('K线数据为空或格式无法识别');offset=0;head();draw();startKlineStream();say('K线已加载 '+bars.length+' 根 · 正在连接实时推送…')}
 function pricePrecision(price){price=Math.abs(Number(price)||0);return price>=10000?1:price>=1000?2:price>=100?3:price>=1?4:price>=0.01?6:price>=0.0001?8:10}
 function timeLabel(t){const d=new Date(t*1000),iv=$('interval').value;return ['5m','15m','1h','4h'].includes(iv)?d.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):d.toLocaleDateString('zh-CN',{year:'2-digit',month:'2-digit',day:'2-digit'})}
 function draw(){
@@ -101,5 +120,5 @@ function updateMarketContext(){
 }
 $('chart').addEventListener('pointermove',e=>{const rect=$('chart').getBoundingClientRect(),x=(e.clientX-rect.left)/rect.width*$('chart').width,plotW=$('chart').width-96,end=bars.length-offset,start=Math.max(0,end-count),visible=bars.slice(start,end),step=plotW/Math.max(1,visible.length),index=Math.max(0,Math.min(visible.length-1,Math.floor((x-8)/step))),y=(e.clientY-rect.top)/rect.height*$('chart').height;crosshair={index,y};draw()});
 $('chart').addEventListener('pointerleave',()=>{crosshair=null;$('chartTip').textContent='移动鼠标查看K线详情；滚轮缩放，拖动浏览历史。';draw()});
-if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));(async()=>{try{await loadTs();await loadBars();updateMarketContext()}catch(e){say('连接失败：'+e.message+'；请检查 Functions 是否部署')}})();setInterval(()=>{if(document.visibilityState==='visible')loadTs().then(loadBars).catch(()=>{})},30000);setInterval(()=>{if(document.visibilityState==='visible')updateMarketContext()},120000);
+if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));(async()=>{try{await loadTs();await loadBars();updateMarketContext()}catch(e){say('连接失败：'+e.message+'；请检查 Functions 是否部署')}})();setInterval(()=>{if(document.visibilityState==='visible')loadTs().catch(()=>{})},30000);setInterval(()=>{if(document.visibilityState==='visible')updateMarketContext()},120000);
 </script></body></html>
