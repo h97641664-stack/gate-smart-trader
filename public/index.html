@@ -171,7 +171,7 @@ function draw(){
   });
  }
  const history=buildTradeHistory(bars),stats=$('strategyStats');
- if(stats){const wr=history.closed?history.wins/history.closed*100:0;stats.textContent='当前图表周期模拟：'+history.closed+'笔已平仓 · 胜率 '+wr.toFixed(1)+'% · 成本后 '+history.netR.toFixed(2)+'R（假设单边费率0.06%+滑点0.02%） · '+(history.open?'存在模拟持仓':'无模拟持仓')+'。仅为当前已加载K线的初步样本，不是完整回测。';}
+ if(stats){const wr=history.closed?history.wins/history.closed*100:0;stats.textContent='回踩确认策略模拟：'+history.closed+'笔已平仓 · 胜率 '+wr.toFixed(1)+'% · 成本后 '+history.netR.toFixed(2)+'R（假设单边费率0.06%+滑点0.02%） · '+(history.activePlan?'最新已收盘K线确认：'+(history.activePlan.dir===1?'做多':'做空')+'，图中已标 ENTRY/STOP/TP1/TP2':'当前无符合条件的新开仓信号')+'。样本仅覆盖已加载K线，不能代表未来胜率。';}
  history.marks.forEach(mark=>{if(mark.idx<start||mark.idx>=end)return;const i=mark.idx-start,xx=left+(i+.5)*step,yy=y(mark.price);g.save();g.font='bold 11px sans-serif';g.textAlign='center';
   if(mark.type==='entry'){g.fillStyle=mark.dir===1?'#19c58a':'#ff647c';g.beginPath();if(mark.dir===1){g.moveTo(xx,yy+17);g.lineTo(xx-7,yy+29);g.lineTo(xx+7,yy+29)}else{g.moveTo(xx,yy-17);g.lineTo(xx-7,yy-29);g.lineTo(xx+7,yy-29)}g.closePath();g.fill();g.fillText(mark.dir===1?'ENTRY 多':'ENTRY 空',xx,mark.dir===1?yy+42:yy-34);}
   else if(mark.type==='exit'){g.fillStyle='#f4bd50';g.beginPath();g.arc(xx,yy,5,0,Math.PI*2);g.fill();g.fillText(mark.reason,xx,yy-12);}
