@@ -33,9 +33,10 @@ export async function onRequest({request,env}){
    return json(await requestAicoin("/v2/coin/ticker",{coin_list:list},env));
   }
   if(type==="candles"){
-   const symbol=u.searchParams.get("symbol")||"btcusdt:binance",period=u.searchParams.get("period")||"900",size=u.searchParams.get("size")||"240";
-   if(!/^[a-z0-9_]+:[a-z0-9_]+$/i.test(symbol)||!["300","900","3600","14400","86400"].includes(period)||!/^([1-9]|[1-9][0-9]|[1-4][0-9]{2}|500)$/.test(size))return json({error:"invalid candle params"},400);
-   return json(await requestAicoin("/v2/commonKline/dataRecords",{symbol,period,size},env));
+   const symbol=u.searchParams.get("symbol")||"btcusdt:binance",period=u.searchParams.get("period")||"900",size=u.searchParams.get("size")||"240",since=u.searchParams.get("since");
+   if(!/^[a-z0-9_]+:[a-z0-9_]+$/i.test(symbol)||!["300","900","3600","14400","86400"].includes(period)||!/^([1-9]|[1-9][0-9]|[1-4][0-9]{2}|500)$/.test(size)||(since!==null&&!/^\\d{1,12}$/.test(since)))return json({error:"invalid candle params"},400);
+   const params={symbol,period,size};if(since!==null)params.since=since;
+   return json(await requestAicoin("/v2/commonKline/dataRecords",params,env));
   }
   return json({error:"unknown type"},400);
  }catch(e){return json({error:e.message||"AiCoin request failed",code:e.code||"AICOIN_ERROR",detail:e.detail||null},e.status||502)}
