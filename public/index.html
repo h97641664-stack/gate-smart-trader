@@ -183,15 +183,15 @@ function draw(){
   });
  }
  const history=buildTradeHistory(bars),stats=$('strategyStats');
- if(stats){const wr=history.closed?history.wins/history.closed*100:0;stats.textContent='回踩确认策略模拟：'+history.closed+'笔已平仓 · 胜率 '+wr.toFixed(1)+'% · 成本后 '+history.netR.toFixed(2)+'R（假设单边费率0.06%+滑点0.02%） · '+(history.activePlan?'最新已收盘K线确认：'+(history.activePlan.dir===1?'做多':'做空')+'，图中已标 ENTRY/STOP/TP1/TP2':'当前无符合条件的新开仓信号')+'。样本仅覆盖已加载K线，不能代表未来胜率。';}
+ if(stats){const wr=history.closed?history.wins/history.closed*100:0;stats.textContent='回踩确认策略｜历史模拟 '+history.closed+'笔 · 胜率 '+wr.toFixed(1)+'% · 成本后 '+history.netR.toFixed(2)+'R（假设单边费率0.06%+滑点0.02%）｜'+(history.activePlan?'已触发'+(history.activePlan.dir===1?'做多':'做空')+'信号：开仓 '+fmt(history.activePlan.entry,dp)+' · 止损 '+fmt(history.activePlan.stop,dp)+' · TP1 '+fmt(history.activePlan.tp1,dp)+' · TP2 '+fmt(history.activePlan.tp2,dp):'当前周期暂无有效开仓信号')+'。仅按已加载K线模拟，不代表未来胜率。';}
  history.marks.forEach(mark=>{if(mark.idx<start||mark.idx>=end)return;const i=mark.idx-start,xx=left+(i+.5)*step,yy=y(mark.price);g.save();g.font='bold 11px sans-serif';g.textAlign='center';
-  if(mark.type==='entry'){g.fillStyle=mark.dir===1?'#19c58a':'#ff647c';g.beginPath();if(mark.dir===1){g.moveTo(xx,yy+17);g.lineTo(xx-7,yy+29);g.lineTo(xx+7,yy+29)}else{g.moveTo(xx,yy-17);g.lineTo(xx-7,yy-29);g.lineTo(xx+7,yy-29)}g.closePath();g.fill();g.fillText(mark.dir===1?'ENTRY 多':'ENTRY 空',xx,mark.dir===1?yy+42:yy-34);}
+  if(mark.type==='entry'){g.fillStyle=mark.dir===1?'#19c58a':'#ff647c';g.beginPath();if(mark.dir===1){g.moveTo(xx,yy+17);g.lineTo(xx-7,yy+29);g.lineTo(xx+7,yy+29)}else{g.moveTo(xx,yy-17);g.lineTo(xx-7,yy-29);g.lineTo(xx+7,yy-29)}g.closePath();g.fill();g.fillText(mark.dir===1?'开仓 多':'开仓 空',xx,mark.dir===1?yy+42:yy-34);}
   else if(mark.type==='exit'){g.fillStyle='#f4bd50';g.beginPath();g.arc(xx,yy,5,0,Math.PI*2);g.fill();g.fillText(mark.reason,xx,yy-12);}
-  else{g.fillStyle='#64a8ff';g.fillText('移动止损至 ENTRY',xx,yy+15);}
+  else{g.fillStyle='#64a8ff';g.fillText('止损移至开仓价',xx,yy+15);}
   g.restore();
  });
  if(history.activePlan){
-  const p=history.activePlan,levels=[{v:p.entry,t:'ENTRY '+(p.dir===1?'做多':'做空'),c:p.dir===1?'#19c58a':'#ff647c'},{v:p.stop,t:'STOP',c:'#ff647c'},{v:p.tp1,t:'TP1',c:'#f4bd50'},{v:p.tp2,t:'TP2',c:'#19c58a'}];
+  const p=history.activePlan,levels=[{v:p.entry,t:'开仓 '+(p.dir===1?'做多':'做空'),c:p.dir===1?'#19c58a':'#ff647c'},{v:p.stop,t:'止损',c:'#ff647c'},{v:p.tp1,t:'止盈1',c:'#f4bd50'},{v:p.tp2,t:'止盈2',c:'#19c58a'}];
   levels.forEach((z,j)=>{if(z.v<lo||z.v>hi)return;const yy=y(z.v);g.save();g.strokeStyle=z.c;g.lineWidth=j===0?2:1.3;g.setLineDash(j===0?[]:[6,5]);g.globalAlpha=.95;g.beginPath();g.moveTo(left,yy);g.lineTo(plotW,yy);g.stroke();g.setLineDash([]);g.font='bold 11px sans-serif';const label=z.t+' '+fmt(z.v,dp),tw=g.measureText(label).width+12;g.fillStyle='#101b2b';g.fillRect(plotW-tw-5,yy-17,tw,16);g.fillStyle=z.c;g.textAlign='right';g.fillText(label,plotW-11,yy-5);g.restore();});
  }
  const last=a.at(-1),lastY=y(last.c);g.save();g.setLineDash([5,4]);g.strokeStyle=last.c>=last.o?upColor:downColor;g.beginPath();g.moveTo(left,lastY);g.lineTo(plotW,lastY);g.stroke();g.restore();g.fillStyle=last.c>=last.o?(palette==='redUp'?'#a83246':'#147e65'):(palette==='redUp'?'#147e65':'#a83246');g.fillRect(plotW+2,lastY-10,axisW-4,20);g.fillStyle='#fff';g.textAlign='center';g.font='bold 10px sans-serif';g.fillText(fmt(last.c,dp),plotW+axisW/2,lastY+4);
