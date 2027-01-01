@@ -16,6 +16,7 @@ function head(){let t=ticker(),p=+t.last,c=+t.change_percentage;$('sym').textCon
 async function loadTs(){let [a,b]=await Promise.all([api('tickers'),api('contracts')]),names=new Set(b.map(x=>x.name));ts=a.filter(x=>x.contract?.endsWith('_USDT')&&names.has(x.contract));radar();renderWatch();renderCoinSearch()}
 let klineSocket=null,klineRetry=null,klineGeneration=0;
 function stopKlineStream(){klineGeneration++;if(klineRetry){clearTimeout(klineRetry);klineRetry=null}if(klineSocket){try{klineSocket.onclose=null;klineSocket.close()}catch(e){}klineSocket=null}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&bars.length&&(!klineSocket||klineSocket.readyState!==WebSocket.OPEN))startKlineStream()});
 function startKlineStream(){
  stopKlineStream();const generation=klineGeneration,contract=symbol,interval=$('interval').value;
  const connect=()=>{if(generation!==klineGeneration||document.visibilityState!=='visible')return;
