@@ -34,7 +34,7 @@ export async function onRequest({request,env}){
   }
   if(type==="candles"){
    const symbol=u.searchParams.get("symbol")||"btcusdt:binance",period=u.searchParams.get("period")||"900",size=u.searchParams.get("size")||"240",since=u.searchParams.get("since");
-   if(!/^[a-z0-9_]+:[a-z0-9_]+$/i.test(symbol)||!["300","900","3600","14400","86400"].includes(period)||!/^([1-9]|[1-9][0-9]|[1-4][0-9]{2}|500)$/.test(size)||(since!==null&&!/^\\d{1,12}$/.test(since)))return json({error:"invalid candle params"},400);
+   if(!/^[a-z0-9_]+:[a-z0-9_]+$/i.test(symbol)||!["300","900","3600","14400","86400"].includes(period)||!/^([1-9]|[1-9][0-9]|[1-4][0-9]{2}|500)$/.test(size)||(since!==null&&!/^\d{1,12}$/.test(since)))return json({error:"invalid candle params"},400);
    const params={symbol,period,size};if(since!==null)params.since=since;
    return json(await requestAicoin("/v2/commonKline/dataRecords",params,env));
   }
