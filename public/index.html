@@ -67,28 +67,47 @@ function buildTradeHistory(data){
  return{marks,wins,losses,closed,netR,open:trade,ready:true};
 }
 function calculateSupportResistance(data){
- const src=data.slice(-180,-1),n=3;if(src.length<2*n+8)return{supports:[],resistances:[]};
- const pivots=[];
- for(let i=n;i<src.length-n;i++){
-  let isHigh=true,isLow=true;
-  for(let j=i-n;j<=i+n;j++){if(j===i)continue;if(src[j].h>=src[i].h)isHigh=false;if(src[j].l<=src[i].l)isLow=false;}
-  if(isHigh)pivots.push({price:src[i].h,type:'R',time:src[i].t});
-  if(isLow)pivots.push({price:src[i].l,type:'S',time:src[i].t});
+ const src=data.slice(-240,-1),last=data.at(-1)?.c;
+ if(src.length<35||!Number.isFinite(last))return{supports:[],resistances:[]};
+ // 用真实波幅估算当前周期的价格容差，避免所有币种都套固定百分比。
+ const tr=src.slice(-40).map((x,i)=>i?Math.max(x.h-x.l,Math.abs(x.h-src[src.length-40+i-1].c),Math.abs(x.l-src[src.length-40+i-1].c)):x.h-x.l);
+ const atr=tr.reduce((a,b)=>a+b,0)/tr.length;
+ const tolerance=Math.max(last*0.0012,atr*0.38);
+ // 只把左右各5根K线确认的拐点作为候选，降低普通噪声高低点的权重。
+ const wing=5,pivots=[];
+ for(let i=wing;i<src.length-wing;i++){
+  const p=src[i];let hi=true,lo=true;
+  for(let j=i-wing;j<=i+wing;j++){if(j===i)continue;if(src[j].h>=p.h)hi=false;if(src[j].l<=p.l)lo=false;}
+  if(hi)pivots.push({price:p.h,type:'R',idx:i,time:p.t,reject:(p.h-Math.max(p.o,p.c))/Math.max(atr,1e-12)});
+  if(lo)pivots.push({price:p.l,type:'S',idx:i,time:p.t,reject:(Math.min(p.o,p.c)-p.l)/Math.max(atr,1e-12)});
  }
- const ranges=src.slice(-30).map(x=>x.h-x.l),avgRange=ranges.reduce((a,b)=>a+b,0)/Math.max(1,ranges.length);
- const tolerance=Math.max((src.at(-1).c||1)*0.0018,avgRange*0.55);
+ // 将相近拐点聚合成价格区域，并统计独立触碰次数，而不是简单数相邻拐点。
  const clusters=[];
  for(const p of pivots){
-  let group=clusters.find(g=>g.type===p.type&&Math.abs(g.price/g.count-p.price)<=tolerance);
-  if(group){group.price+=p.price;group.count++;group.latest=Math.max(group.latest,p.time);}
-  else clusters.push({type:p.type,price:p.price,count:1,latest:p.time});
+  let best=null,bestDist=Infinity;
+  for(const g of clusters){if(g.type!==p.type)continue;const center=g.sum/g.weight,dist=Math.abs(center-p.price);if(dist<=tolerance&&dist<bestDist){best=g;bestDist=dist}}
+  if(best){best.sum+=p.price;best.weight++;best.pivots.push(p);best.lastIdx=Math.max(best.lastIdx,p.idx)}
+  else clusters.push({type:p.type,sum:p.price,weight:1,pivots:[p],lastIdx:p.idx});
  }
- const last=data.at(-1).c;
- const levels=clusters.map(g=>({...g,price:g.price/g.count})).filter(g=>g.count>=1);
- return{
-  supports:levels.filter(g=>g.type==='S'&&g.price<last).sort((a,b)=>b.price-a.price).slice(0,3),
-  resistances:levels.filter(g=>g.type==='R'&&g.price>last).sort((a,b)=>a.price-b.price).slice(0,3)
- };
+ const candidates=[];
+ for(const g of clusters){
+  const center=g.sum/g.weight;let touches=0,lastTouch=-99,rejections=0,volumeScore=0;
+  for(let i=0;i<src.length;i++){
+   const x=src[i],near=g.type==='S'?Math.abs(x.l-center)<=tolerance:Math.abs(x.h-center)<=tolerance;
+   if(!near||i-lastTouch<4)continue;
+   // 触碰后收盘重新离开区域，才视为有效拒绝；单纯穿越不加分。
+   const rejected=g.type==='S'?x.c>center+tolerance*.18&&x.l<=center+tolerance:x.c<center-tolerance*.18&&x.h>=center-tolerance;
+   if(rejected){touches++;lastTouch=i;const body=Math.abs(x.c-x.o),wick=g.type==='S'?Math.min(x.o,x.c)-x.l:x.h-Math.max(x.o,x.c);rejections+=Math.max(0,wick)/(Math.max(atr,1e-12));volumeScore+=Math.min(2,(x.v||0)/(src.slice(Math.max(0,i-20),i).reduce((s,z)=>s+(z.v||0),0)/Math.max(1,Math.min(20,i))||1));}
+  }
+  const pivotCount=g.pivots.length,age=src.length-1-g.lastIdx,recency=Math.exp(-age/100);
+  // 至少两次独立拒绝，或一个明显长影线拐点且另有一次触碰。
+  if(touches<2&&!(pivotCount>=1&&rejections>=1.25&&touches>=1))continue;
+  const strength=touches*2+pivotCount+Math.min(3,rejections)+recency+Math.min(2,volumeScore*.25);
+  candidates.push({price:center,type:g.type,count:touches,pivots:pivotCount,strength,age});
+ }
+ const pick=(type,arr)=>candidates.filter(x=>x.type===type&&(type==='S'?x.price<last:x.price>last))
+  .sort((a,b)=>Math.abs(a.price-last)-Math.abs(b.price-last)||b.strength-a.strength).slice(0,3);
+ return{supports:pick('S'),resistances:pick('R')};
 }
 function draw(){
  if(bars.length<2)return;
