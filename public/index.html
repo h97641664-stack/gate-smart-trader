@@ -34,7 +34,7 @@ async function refreshAicoinLatest(generation,contract,interval){
    else if(!bars.length||candle.t>bars.at(-1).t){bars.push(candle);appended++}
   }
   // 保持用户正在查看的历史区间不动；只有处于最新端时才跟随最新K线。
-  if(offset>0&&appended)offset+=appended;
+  if((offset>0||rightPad>0)&&appended)offset+=appended;
   if(bars.length>1200){const cut=bars.length-1200;bars=bars.slice(cut);offset=Math.max(0,offset-cut)}
   const latest=bars.at(-1);$('price').textContent=fmt(latest.c,pricePrecision(latest.c));draw();
   $('aicoinKlineInfo').textContent='AiCoin行情刷新正常 · '+interval+' · 约5秒更新 · '+new Date().toLocaleTimeString('zh-CN');
