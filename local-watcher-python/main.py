@@ -220,7 +220,7 @@ class LocalWatcher(tk.Tk):
         ttk.Button(top,text="截图（自动隐藏本软件）",command=self.capture_window).pack(side="left",padx=3)
         ttk.Button(top,text="截图目录",command=self.open_capture_dir).pack(side="left",padx=3)
 
-        qbar=tk.Frame(self,bg="#111c2e",padx=10,pady=(0,9));qbar.pack(fill="x")
+        qbar=tk.Frame(self,bg="#111c2e",padx=10,pady=0);qbar.pack(fill="x",pady=(0,9))
         tk.Label(qbar,text="Qwen API",bg="#111c2e",fg="white").pack(side="left")
         tk.Entry(qbar,textvariable=self.qwen_api_url,width=34,bg="#17243a",fg="white",insertbackground="white",relief="flat").pack(side="left",padx=6,ipady=4)
         tk.Label(qbar,text="模型",bg="#111c2e",fg="white").pack(side="left",padx=(8,2))
