@@ -169,6 +169,7 @@ class LocalWatcher(tk.Tk):
         self.minsize(1120, 720)
         self.configure(bg="#0b1220")
         self.api_url = tk.StringVar(value=GATE_API)
+        self.api_base = GATE_API
         self.status_var = tk.StringVar(value="尚未连接")
         self.window_var = tk.StringVar(value="正在查找 AiCoin…")
         self.capture_var = tk.StringVar(value="截图：待机")
@@ -236,8 +237,9 @@ class LocalWatcher(tk.Tk):
         try:return json.loads(result.stdout)
         except json.JSONDecodeError as exc:raise RuntimeError("API返回非JSON: "+result.stdout[:300]) from exc
 
-    def _gate(self,params):return self._request(self.api_url.get().strip().rstrip("/"),params)
+    def _gate(self,params):return self._request(self.api_base,params)
     def check_api(self):
+        self.api_base = self.api_url.get().strip().rstrip("/")
         def run():
             data=self._gate({"type":"tickers"})
             self.after(0,lambda:self.status_var.set(f"Gate行情连接正常 · 收到 {len(data) if isinstance(data,list) else '未知'} 条"))
@@ -255,6 +257,7 @@ class LocalWatcher(tk.Tk):
 
     def start_monitor(self):
         if self.running:return
+        self.api_base = self.api_url.get().strip().rstrip("/")
         self.running=True
         self.monitor_var.set("实时监控运行中 · 10秒行情 / 75秒策略扫描")
         self.log("实时监控已启动。信号需达到85分；不满足条件不会强行开仓。")
@@ -308,7 +311,8 @@ class LocalWatcher(tk.Tk):
             try:
                 c15=parse_candles(self._gate({"type":"candles","contract":symbol,"interval":"15m","limit":MAX_CANDLES}))
                 c1h=parse_candles(self._gate({"type":"candles","contract":symbol,"interval":"1h","limit":MAX_CANDLES}))
-                result=analyse(c15,c1h)
+                # Exclude the newest potentially-forming candle to avoid intrabar false triggers.
+                result=analyse(c15[:-1],c1h[:-1])
                 if result:
                     result["symbol"]=symbol
                     result["ticker"]=ticker
