@@ -343,7 +343,8 @@ class LocalWatcher(tk.Tk):
         model=self.qwen_model_var.get().strip()
         qwen_enabled=bool(self.qwen_enabled_var.get())
         capture_path=self.latest_capture_path
-        self._background("五分钟三币种分析",lambda:self.analyse_watchlist(capture_path,model,qwen_enabled))
+        qwen_api_url=self.qwen_api_url.get().strip()
+        self._background("五分钟三币种分析",lambda:self.analyse_watchlist(capture_path,model,qwen_enabled,qwen_api_url))
 
     def refresh_qwen_models(self):
         base=self.qwen_api_url.get().strip().rstrip("/")
@@ -374,7 +375,7 @@ class LocalWatcher(tk.Tk):
             self.selected_contract=candidate
             return candidate
         return self.selected_contract
-    def analyse_watchlist(self, capture_path=None, qwen_model="", qwen_enabled=False):
+    def analyse_watchlist(self, capture_path=None, qwen_model="", qwen_enabled=False, qwen_api_url="http://127.0.0.1:8686/v1"):
         selected=self.selected_contract_from_title()
         symbols=["BTC_USDT","ETH_USDT"]
         if selected and selected not in symbols:symbols.append(selected)
@@ -410,7 +411,7 @@ class LocalWatcher(tk.Tk):
             try:
                 visual_symbol=selected or "AiCoin当前图表"
                 visual_data=quant_results.get(selected or "", {})
-                visual=QwenVisionClient(self.qwen_api_url.get().strip()).analyze_chart(capture_path,qwen_model,visual_symbol,visual_data)
+                visual=QwenVisionClient(qwen_api_url.strip()).analyze_chart(capture_path,qwen_model,visual_symbol,visual_data)
                 details=visual.get("analysis",{})
                 report.append("\n===== Qwen3.5 4B 本地视觉分析 =====")
                 report.append("图表趋势：{} | 视觉倾向：{} | 置信度：{}".format(details.get("trend","未知"),details.get("visual_bias","未知"),details.get("confidence","未知")))
