@@ -1,6 +1,6 @@
-# Gate Smart Trader Local 7.2（Python）
+# Gate Smart Trader Local 7.3（Python）
 
-Windows 本地实时监控助手。使用 Gate 公共 USDT 永续行情作为主数据源，AiCoin 桌面窗口仅用于辅助查看与截图。
+Windows 本地盯盘助手：Gate行情量化分析 + LocModel本地Qwen视觉复核。只提供分析提醒，不自动下单。
 
 ## 运行
 ```bat
@@ -9,28 +9,36 @@ run.bat
 ```
 
 默认 Gate API：`https://gate-smart-trader.pages.dev/api/market`  
-AiCoin API：`https://gate-smart-trader.pages.dev/api/aicoin`
+默认 LocModel API：`http://127.0.0.1:8686/v1`
 
-## Local 7.2 功能
-- Gate 全市场 USDT 永续合约 ticker 轮询，默认每 15 秒更新。
-- 按 24h 成交额筛选前 3 个合约，每 180 秒获取 15m 与 1h K线并计算策略评分；K线请求串行执行，至少间隔 2.5 秒。
-- 策略条件：EMA20/EMA50、MACD柱体、RSI、近20根K线突破、成交量放大；1h趋势作为过滤条件。
-- 评分达到 85 分才产生候选信号；提示参考入场、止损、TP1、TP2和风险预算。
-- 对信号参考价持续监控止损/止盈触发，并提供桌面提醒。
-- 固定每 5 分钟执行一轮：先截取并成功保存 AiCoin 主窗口截图，再启动本轮行情分析；若截图失败则跳过本轮分析，避免把旧截图误当成当前盘面。截图时自动隐藏本地助手，避免助手窗口遮挡K线并被截入。
-- 截图保存到 `%LOCALAPPDATA%\\GateSmartTrader\\captures`，同时保留 `latest.png` 和带时间戳的历史截图；目录超过 250 MB 或历史截图超过 120 张时，自动删除最旧的历史截图。
-- 每 5 分钟生成 BTC、ETH 和 AiCoin 窗口标题识别出的当前合约分析报告，保存到 `%LOCALAPPDATA%\\GateSmartTrader\\reports`。报告使用 Gate 的 15m/1h K线计算技术评分；这里的“每5分钟”指分析调度频率，并不表示策略只使用5m K线。
-- API通过Windows curl.exe + HTTP/1.1访问，保留系统TLS证书验证；遇到429或短暂超时会按15/30秒退避重试。
+## Local 7.3 新增：Qwen视觉接入
+- 通过LocModel的OpenAI兼容接口读取`/v1/models`模型列表，用户在界面选择实际模型ID。
+- 使用`/v1/chat/completions`多模态消息，将AiCoin截图以JPEG data URL发送给本地Qwen。
+- 截图最长边缩放到1600像素，降低GTX 1660 3GB的图像输入压力。
+- Qwen输出结构化JSON：趋势、周期、可见币种、K线结构、均线观察、成交量、MACD、RSI、支撑阻力、形态、视觉倾向、置信度和识别限制。
+- Qwen只分析AiCoin当前截图对应的图表；BTC、ETH及市场候选仍由Gate K线量化模块分析。
+- Qwen结论作为视觉复核和解释，不可单独触发交易信号，不得覆盖Python量化结果和风险规则。
+- Qwen请求失败或输出格式异常时，保留本轮量化报告，并明确记录视觉分析失败。
+- 界面可修改LocModel API地址、读取模型列表、选择模型以及关闭Qwen视觉分析。
+- 默认API地址为本机回环地址；局域网地址仅在确有需要时手动填写。不要将本地模型端口暴露到公网。
+
+## Local 7.2原有功能
+- Gate全市场USDT永续ticker每15秒更新。
+- 按24h成交额筛选最多3个合约，每180秒扫描15m入场条件和1h趋势过滤。
+- EMA20/EMA50、MACD、RSI、近20根K线突破、成交量放大；85分规则门槛。
+- ATR参考止损、TP1/TP2、风险预算和模拟信号监控。
+- 每5分钟先截取AiCoin主窗口，截图成功后才启动本轮分析。
+- BTC、ETH和AiCoin标题识别出的当前合约写入本地报告。
+- 截图保留latest.png和时间戳历史文件；目录超过250MB或120张历史截图时清理最旧文件。
+- API通过Windows curl.exe + HTTP/1.1访问Gate云端行情接口，保留TLS证书验证。
 
 ## 重要限制
-- 这是持续轮询监控，不是逐笔WebSocket或毫秒级行情。
-- 当前只扫描成交额排名靠前的最多3个USDT永续合约，不是每个合约都运行完整多周期策略。
-- 信号和持仓监控是本地模拟参考，不连接Gate账户、不知道你的真实持仓、不自动下单，也不能替代交易所止损单。
-- 目前止损/止盈触发依据ticker最新价；策略评分基于最近拉取的K线，需用户在Gate核对。
-- AiCoin免费版目前只使用可用的coins/ticker/candles权限；多空比、大单和爆仓数据受套餐限制。
-- Gate API字段或网络接口变化时，需根据日志调整解析；首次运行请检查是否成功收到ticker与K线。
-- 85分是规则评分阈值，不代表85%胜率。策略未经充分历史与实盘验证，不保证收益。
-- 单笔风险预算默认1.5 USDT、杠杆上限显示为5x；仓位数值是估算，不含全部手续费、资金费率与滑点，需自行复核。
+- Qwen是否支持当前LocModel构建中的图片输入，必须通过实际截图调用验证；`/models`成功不代表视觉接口一定可用。
+- 视觉模型可能误读图表、周期、指标和形态；看不清的数值不应作为事实。精确指标由Python从K线计算。
+- 当前Qwen使用AiCoin窗口截图，不代表能读取盘口深度或隐藏数据。
+- 量化信号为规则评分，不代表胜率；策略尚需独立样本外回测和模拟观察。
+- 不读取Gate真实账户持仓，不自动下单。止盈止损监控为本地模拟参考。
+- 本版本每5分钟调度分析，但量化周期仍为15m和1h，不等于5m策略。
 
-## 截图
-手动点击截图按钮可立即截图；启动实时监控后每 5 分钟也会自动截图。截图目录为 `%LOCALAPPDATA%\\GateSmartTrader\\captures`，包含 `latest.png` 和历史时间戳图片。目录超过 250 MB 或历史图片超过 120 张时，自动从最旧图片开始清理。分析报告位于 `%LOCALAPPDATA%\\GateSmartTrader\\reports`。AiCoin窗口应保持打开、未最小化，并尽量让当前合约显示在窗口标题中。截图会自动归档，但本版本不具备视觉模型读图能力；分析报告来自 Gate K线数据，不应误认为已自动识别截图中的指标或盘口。
+报告目录：`%LOCALAPPDATA%\GateSmartTrader\reports`  
+截图目录：`%LOCALAPPDATA%\GateSmartTrader\captures`
