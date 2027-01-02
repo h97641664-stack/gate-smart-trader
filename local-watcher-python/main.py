@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import ctypes
+from ctypes import wintypes
 import json
 import threading
-import time
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
@@ -18,6 +19,30 @@ APP_DIR = Path.home() / "AppData" / "Local" / "GateSmartTrader"
 CAPTURE_DIR = APP_DIR / "captures"
 
 
+def _window_process_name(hwnd: int) -> str:
+    """Return the executable name owning a Windows top-level window."""
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    if not pid.value:
+        return ""
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    if not handle:
+        return ""
+    try:
+        size = wintypes.DWORD(1024)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+            return Path(buffer.value).name.lower()
+    except Exception:
+        pass
+    finally:
+        kernel32.CloseHandle(handle)
+    return ""
+
+
 class LocalWatcher(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -25,13 +50,14 @@ class LocalWatcher(tk.Tk):
         self.geometry("1280x820")
         self.minsize(1000, 680)
         self.configure(bg="#0b1220")
-        self.session = requests.Session()  # Respect Windows environment proxy settings; TLS verification stays enabled.
+        self.session = requests.Session()
         self.session.trust_env = True
         self.api_url = tk.StringVar(value=DEFAULT_API)
         self.status_var = tk.StringVar(value="尚未检测 API")
         self.window_var = tk.StringVar(value="正在查找 AiCoin 窗口…")
         self.capture_var = tk.StringVar(value="尚未采集")
         self._photo = None
+        self.aicoin_window = None
         self._build_ui()
         self.log("Local 6.1 Python 版启动。HTTPS 使用 requests 默认证书验证，不关闭 SSL 校验。")
         self.after(500, self.find_aicoin_window)
@@ -117,17 +143,32 @@ class LocalWatcher(tk.Tk):
     def find_aicoin_window(self):
         try:
             windows = [w for w in gw.getAllWindows()
-                       if w.title and "aicoin" in w.title.lower()
-                       and w.width >= 300 and w.height >= 200]
-            if windows:
-                self.aicoin_window = windows[0]
-                self.window_var.set(f"AiCoin 窗口已找到：{self.aicoin_window.title[:45]}")
-                self.log(f"找到 AiCoin 窗口：{self.aicoin_window.title}，尺寸 {self.aicoin_window.width}×{self.aicoin_window.height}")
+                       if w.title and w.width >= 700 and w.height >= 500
+                       and not w.isMinimized]
+            process_matches = []
+            title_matches = []
+            for win in windows:
+                hwnd = getattr(win, "_hWnd", None)
+                process_name = _window_process_name(hwnd) if hwnd else ""
+                if process_name == "aicoin.exe":
+                    process_matches.append(win)
+                elif "aicoin" in win.title.lower():
+                    title_matches.append(win)
+
+            # Prefer the large visible window owned by AiCoin.exe, not its small helper window.
+            candidates = process_matches or title_matches
+            if candidates:
+                candidates.sort(key=lambda w: (w.width * w.height, len(w.title)), reverse=True)
+                self.aicoin_window = candidates[0]
+                source = "进程识别" if process_matches else "标题备用识别"
+                self.window_var.set(f"AiCoin 主窗口已找到：{self.aicoin_window.title[:42]}")
+                self.log(f"{source}成功：{self.aicoin_window.title}，尺寸 {self.aicoin_window.width}×{self.aicoin_window.height}")
             else:
                 self.aicoin_window = None
-                self.window_var.set("未找到 AiCoin 窗口")
-                self.log("未找到标题包含 AiCoin 的窗口。请确认桌面客户端已打开且未最小化。")
+                self.window_var.set("未找到 AiCoin 主窗口")
+                self.log("未找到可见的 AiCoin.exe 主窗口。请确认客户端已打开且未最小化。")
         except Exception as exc:
+            self.aicoin_window = None
             self.log(f"窗口检测失败：{exc!r}")
 
     def capture_window(self):
@@ -140,10 +181,12 @@ class LocalWatcher(tk.Tk):
             if win.isMinimized:
                 self.capture_var.set("截图暂停：窗口已最小化")
                 return
+            # Clip the window rectangle to the visible virtual desktop.
+            screen_w, screen_h = pyautogui.size()
             left, top = max(0, win.left), max(0, win.top)
-            right, bottom = win.left + win.width, win.top + win.height
+            right, bottom = min(screen_w, win.left + win.width), min(screen_h, win.top + win.height)
             if right <= left or bottom <= top:
-                raise RuntimeError("窗口不在可见桌面区域")
+                raise RuntimeError("AiCoin 窗口不在当前主屏幕可采集区域")
             CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
             shot = pyautogui.screenshot(region=(left, top, right-left, bottom-top))
             path = CAPTURE_DIR / "latest.png"
