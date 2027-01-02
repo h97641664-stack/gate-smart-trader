@@ -3,13 +3,14 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 import json
+import subprocess
 import threading
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlencode
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-import requests
 import pygetwindow as gw
 import pyautogui
 from PIL import Image, ImageTk
@@ -50,8 +51,6 @@ class LocalWatcher(tk.Tk):
         self.geometry("1280x820")
         self.minsize(1000, 680)
         self.configure(bg="#0b1220")
-        self.session = requests.Session()
-        self.session.trust_env = True
         self.api_url = tk.StringVar(value=DEFAULT_API)
         self.status_var = tk.StringVar(value="尚未检测 API")
         self.window_var = tk.StringVar(value="正在查找 AiCoin 窗口…")
@@ -59,7 +58,7 @@ class LocalWatcher(tk.Tk):
         self._photo = None
         self.aicoin_window = None
         self._build_ui()
-        self.log("Local 6.1 Python 版启动。HTTPS 使用 requests 默认证书验证，不关闭 SSL 校验。")
+        self.log("Local 6.1 Python 版启动。API 网络请求使用 Windows curl.exe，保留系统 TLS/证书验证。")
         self.after(500, self.find_aicoin_window)
 
     def _build_ui(self):
@@ -110,19 +109,32 @@ class LocalWatcher(tk.Tk):
         base = self.api_url.get().strip().rstrip("/")
         if not base.startswith("https://"):
             raise ValueError("API 地址必须使用 https://")
-        response = self.session.get(base, params=params, timeout=(8, 20), verify=True)
-        response.raise_for_status()
-        return response.json()
+        # Use the same Windows curl.exe transport that was verified successfully in CMD.
+        # No -k/--insecure option is used: certificate validation remains enabled.
+        query = urlencode(params)
+        url = f"{base}?{query}" if query else base
+        command = [
+            "curl.exe", "--http1.1", "--silent", "--show-error", "--fail",
+            "--connect-timeout", "10", "--max-time", "25", url
+        ]
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        result = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=30, creationflags=flags
+        )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "curl 未返回错误详情").strip()
+            raise RuntimeError(f"curl.exe 请求失败（退出码 {result.returncode}）：{detail}")
+        try:
+            return json.loads(result.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"API 返回内容不是有效 JSON：{result.stdout[:500]}") from exc
 
     def _background(self, label, fn):
         def runner():
             try:
                 result = fn()
                 self.after(0, lambda: self.log(f"{label}：\n{json.dumps(result, ensure_ascii=False, indent=2)[:12000]}"))
-            except requests.exceptions.SSLError as exc:
-                self.after(0, lambda: self.log(f"{label} SSL/TLS 失败：{exc!r}"))
-            except requests.exceptions.RequestException as exc:
-                self.after(0, lambda: self.log(f"{label} 网络请求失败：{exc!r}"))
             except Exception as exc:
                 self.after(0, lambda: self.log(f"{label} 失败：{type(exc).__name__}: {exc}"))
         threading.Thread(target=runner, daemon=True).start()
