@@ -320,15 +320,14 @@ class LocalWatcher(tk.Tk):
         self.review_job=self.after(REVIEW_INTERVAL*1000,self.run_periodic_review)
 
     def selected_contract_from_title(self):
-        self.find_aicoin_window()
+        # Use the window reference cached on the UI thread; do not call Tk UI methods here.
         title=(self.aicoin_window.title if self.aicoin_window else "")
-        match=re.search(r"([A-Z0-9]{2,20})\\s*/\\s*USDT",title.upper())
+        match=re.search(r"([A-Z0-9]{2,20})\s*/\s*USDT",title.upper())
         if match:
             candidate=match.group(1)+"_USDT"
             self.selected_contract=candidate
             return candidate
         return self.selected_contract
-
     def analyse_watchlist(self):
         selected=self.selected_contract_from_title()
         symbols=["BTC_USDT","ETH_USDT"]
