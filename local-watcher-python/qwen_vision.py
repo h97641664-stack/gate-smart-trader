@@ -17,7 +17,7 @@ class QwenVisionError(RuntimeError):
 class QwenVisionClient:
     """OpenAI-compatible local vision client for LocModel."""
 
-    def __init__(self, base_url: str = "http://127.0.0.1:8686/v1", timeout: int = 150):
+    def __init__(self, base_url: str = "http://127.0.0.1:8686/v1", timeout: int = 420):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
@@ -37,7 +37,7 @@ class QwenVisionClient:
         return data
 
     @staticmethod
-    def _image_data_url(image_path: str | Path, max_width: int = 1600) -> str:
+    def _image_data_url(image_path: str | Path, max_width: int = 1024) -> str:
         path = Path(image_path)
         if not path.is_file():
             raise QwenVisionError(f"截图不存在：{path}")
@@ -48,7 +48,7 @@ class QwenVisionClient:
                     height = round(image.height * max_width / image.width)
                     image = image.resize((max_width, height), Image.Resampling.LANCZOS)
                 buffer = io.BytesIO()
-                image.save(buffer, format="JPEG", quality=86, optimize=True)
+                image.save(buffer, format="JPEG", quality=78, optimize=True)
                 encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
                 return "data:image/jpeg;base64," + encoded
         except Exception as exc:
@@ -84,7 +84,7 @@ class QwenVisionClient:
         payload = {
             "model": model.strip(),
             "temperature": 0.1,
-            "max_tokens": 700,
+            "max_tokens": 500,
             "stream": False,
             "messages": [
                 instructions,
