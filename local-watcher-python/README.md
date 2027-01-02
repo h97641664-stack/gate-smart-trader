@@ -1,4 +1,4 @@
-# Gate Smart Trader Local 7.0（Python）
+# Gate Smart Trader Local 7.2（Python）
 
 Windows 本地实时监控助手。使用 Gate 公共 USDT 永续行情作为主数据源，AiCoin 桌面窗口仅用于辅助查看与截图。
 
@@ -11,15 +11,15 @@ run.bat
 默认 Gate API：`https://gate-smart-trader.pages.dev/api/market`  
 AiCoin API：`https://gate-smart-trader.pages.dev/api/aicoin`
 
-## Local 7.0 功能
+## Local 7.2 功能
 - Gate 全市场 USDT 永续合约 ticker 轮询，默认每 15 秒更新。
 - 按 24h 成交额筛选前 3 个合约，每 180 秒获取 15m 与 1h K线并计算策略评分；K线请求串行执行，至少间隔 2.5 秒。
 - 策略条件：EMA20/EMA50、MACD柱体、RSI、近20根K线突破、成交量放大；1h趋势作为过滤条件。
 - 评分达到 85 分才产生候选信号；提示参考入场、止损、TP1、TP2和风险预算。
 - 对信号参考价持续监控止损/止盈触发，并提供桌面提醒。
-- 启动实时监控后每 5 分钟自动截取 AiCoin 主窗口，并自动隐藏本地助手，避免助手窗口遮挡K线并被截入。
+- 固定每 5 分钟执行一轮：先截取并成功保存 AiCoin 主窗口截图，再启动本轮行情分析；若截图失败则跳过本轮分析，避免把旧截图误当成当前盘面。截图时自动隐藏本地助手，避免助手窗口遮挡K线并被截入。
 - 截图保存到 `%LOCALAPPDATA%\\GateSmartTrader\\captures`，同时保留 `latest.png` 和带时间戳的历史截图；目录超过 250 MB 或历史截图超过 120 张时，自动删除最旧的历史截图。
-- 每 5 分钟生成 BTC、ETH 和 AiCoin 窗口标题识别出的当前合约分析报告，保存到 `%LOCALAPPDATA%\\GateSmartTrader\\reports`。报告使用 Gate 的 15m/1h K线计算技术评分。
+- 每 5 分钟生成 BTC、ETH 和 AiCoin 窗口标题识别出的当前合约分析报告，保存到 `%LOCALAPPDATA%\\GateSmartTrader\\reports`。报告使用 Gate 的 15m/1h K线计算技术评分；这里的“每5分钟”指分析调度频率，并不表示策略只使用5m K线。
 - API通过Windows curl.exe + HTTP/1.1访问，保留系统TLS证书验证；遇到429或短暂超时会按15/30秒退避重试。
 
 ## 重要限制
