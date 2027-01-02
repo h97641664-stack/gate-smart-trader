@@ -1,24 +1,34 @@
-# Gate Smart Trader Local 6.1（Python）
+# Gate Smart Trader Local 7.0（Python）
 
-Windows 本地助手第一阶段：API连通性、币种列表接口、AiCoin窗口检测与截图。
+Windows 本地实时监控助手。使用 Gate 公共 USDT 永续行情作为主数据源，AiCoin 桌面窗口仅用于辅助查看与截图。
 
 ## 运行
-
 ```bat
 python -m pip install -r requirements.txt
 run.bat
 ```
 
-默认 API：`https://gate-smart-trader.pages.dev/api/aicoin`。API密钥继续保存在 Cloudflare Pages 环境变量中，本地程序不保存或请求用户的 AiCoin Secret。
+默认 Gate API：`https://gate-smart-trader.pages.dev/api/market`  
+AiCoin API：`https://gate-smart-trader.pages.dev/api/aicoin`
 
-## 当前范围
+## Local 7.0 功能
+- Gate 全市场 USDT 永续合约 ticker 轮询，默认每 10 秒更新。
+- 按 24h 成交额筛选前 8 个合约，每 75 秒获取 15m 与 1h K线并计算策略评分。
+- 策略条件：EMA20/EMA50、MACD柱体、RSI、近20根K线突破、成交量放大；1h趋势作为过滤条件。
+- 评分达到 85 分才产生候选信号；提示参考入场、止损、TP1、TP2和风险预算。
+- 对信号参考价持续监控止损/止盈触发，并提供桌面提醒。
+- 截图前自动隐藏本地助手、激活AiCoin主窗口，避免助手窗口遮挡K线并被截入。
+- API通过Windows curl.exe + HTTP/1.1访问，保留系统TLS证书验证。
 
-- `type=status` 检测服务端配置与套餐权限。
-- `type=coins` 读取币种列表。
-- 检查标题包含 AiCoin 的桌面窗口并保存截图到 `%LOCALAPPDATA%\GateSmartTrader\captures\latest.png`。
-- HTTPS 保留证书验证；requests 使用系统/环境默认代理发现（当前无代理时直接连接）。
-- 当前尚未加入OCR、自动轮询、策略信号和下单功能。窗口遮挡时截图可能包含遮挡内容；窗口最小化时不截图。
+## 重要限制
+- 这是持续轮询监控，不是逐笔WebSocket或毫秒级行情。
+- 当前只扫描成交额排名靠前的最多8个USDT永续合约，不是每个合约都运行完整多周期策略。
+- 信号和持仓监控是本地模拟参考，不连接Gate账户、不知道你的真实持仓、不自动下单，也不能替代交易所止损单。
+- 目前止损/止盈触发依据ticker最新价；策略评分基于最近拉取的K线，需用户在Gate核对。
+- AiCoin免费版目前只使用可用的coins/ticker/candles权限；多空比、大单和爆仓数据受套餐限制。
+- Gate API字段或网络接口变化时，需根据日志调整解析；首次运行请检查是否成功收到ticker与K线。
+- 85分是规则评分阈值，不代表85%胜率。策略未经充分历史与实盘验证，不保证收益。
+- 单笔风险预算默认1.5 USDT、杠杆上限显示为5x；仓位数值是估算，不含全部手续费、资金费率与滑点，需自行复核。
 
-## 安全
-
-不读取登录凭证、Cookie 或本地交易所会话，不自动下单，不关闭 TLS 证书验证。API 请求通过现有 Cloudflare 后端转发。
+## 截图
+点击“截图（自动隐藏本软件）”。程序会隐藏自身并激活AiCoin主窗口，截取AiCoin窗口范围，随后恢复本地助手。AiCoin窗口应保持打开且未最小化。
