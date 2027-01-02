@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Net.Http;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -19,7 +20,7 @@ public sealed class MainForm : Form
     private readonly Button captureButton = new() { Text = "立即采集屏幕", AutoSize = true };
     private readonly Button openFolderButton = new() { Text = "打开截图目录", AutoSize = true };
     private readonly System.Windows.Forms.Timer captureTimer = new() { Interval = 2500 };
-    private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private readonly HttpClient http = CreateHttpClient();
     private IntPtr aicoinHandle = IntPtr.Zero;
     private string captureDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GateSmartTrader", "captures");
 
@@ -50,7 +51,7 @@ public sealed class MainForm : Form
         captureTimer.Tick += (_, _) => CaptureNow();
         Shown += async (_, _) => { FindAiCoinWindow(); CaptureNow(); await CheckApiAsync(); captureTimer.Start(); };
         FormClosing += (_, _) => { captureTimer.Stop(); http.Dispose(); };
-        Log("诊断修正版启动：窗口按进程名和标题双重匹配；截图使用桌面可见区域；API 显示HTTP状态和响应内容。");
+        Log("HTTPS诊断版启动：使用Windows默认代理设置（如有）；保留系统TLS与证书验证；请求优先HTTP/1.1；记录完整TLS异常。");
     }
 
     private void FindAiCoinWindow()
@@ -134,11 +135,11 @@ public sealed class MainForm : Form
             var root = doc.RootElement;
             bool configured = root.TryGetProperty("configured", out var c) && c.ValueKind == JsonValueKind.True;
             string plan = root.TryGetProperty("plan", out var p) ? p.ToString() : "未知";
-            apiStatus.Text = configured ? $"AiCoin API：代理可用 · {plan} 套餐" : "API代理可达，但服务端密钥未配置";
+            apiStatus.Text = configured ? $"AiCoin API：连接正常 · {plan} 套餐" : "API连接正常，但服务端密钥未配置";
             if (configured) await LoadMarketListAsync(baseUrl);
         }
         catch (TaskCanceledException ex) { apiStatus.Text = "API连接超时"; Log("API超时：" + ex.Message); }
-        catch (HttpRequestException ex) { apiStatus.Text = "API网络连接失败"; Log("API网络异常：" + ex.ToString()); }
+        catch (HttpRequestException ex) { apiStatus.Text = "API网络/TLS连接失败"; Log("API网络/TLS异常完整信息：" + ex.ToString()); Log("请重点查看上述异常中的最内层 InnerException（例如认证失败、证书链、连接被重置或名称解析错误）。"); }
         catch (JsonException ex) { apiStatus.Text = "API响应不是JSON"; Log("API JSON解析失败：" + ex.Message); }
         catch (Exception ex) { apiStatus.Text = "API检测失败"; Log("API检测异常：" + ex.ToString()); }
         finally { apiButton.Enabled = true; }
