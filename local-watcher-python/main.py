@@ -108,7 +108,6 @@ class LocalWatcher(tk.Tk):
             self.after(0, lambda: self.status_var.set(
                 f"API 已连接 · {data.get('plan', '未知')} 套餐" if data.get("configured")
                 else "API可达，但服务端密钥未配置"))
-            self.log(f"API 状态：\n{json.dumps(data, ensure_ascii=False, indent=2)}")
             return data
         self._background("API状态", work)
 
