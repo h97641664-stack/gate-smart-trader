@@ -19,6 +19,7 @@ from tkinter import ttk, messagebox
 import pygetwindow as gw
 import pyautogui
 from PIL import Image, ImageTk
+from qwen_vision import QwenVisionClient, QwenVisionError
 
 GATE_API = "https://gate-smart-trader.pages.dev/api/market"
 AICOIN_API = "https://gate-smart-trader.pages.dev/api/aicoin"
@@ -170,11 +171,16 @@ def analyse(candles15, candles60):
 class LocalWatcher(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Gate Smart Trader Local 7.2 · 免费本地盯盘")
+        self.title("Gate Smart Trader Local 7.3 · Qwen本地视觉盯盘")
         self.geometry("1450x900")
         self.minsize(1120, 720)
         self.configure(bg="#0b1220")
         self.api_url = tk.StringVar(value=GATE_API)
+        self.qwen_api_url = tk.StringVar(value="http://127.0.0.1:8686/v1")
+        self.qwen_model_var = tk.StringVar(value="")
+        self.qwen_enabled_var = tk.BooleanVar(value=True)
+        self.qwen_model_box = None
+        self.latest_capture_path = None
         self.api_base = GATE_API
         self.status_var = tk.StringVar(value="尚未连接")
         self.window_var = tk.StringVar(value="正在查找 AiCoin…")
@@ -196,7 +202,7 @@ class LocalWatcher(tk.Tk):
         self.last_review = 0.0
         self.selected_contract = None
         self._build_ui()
-        self.log("Local 7.2 启动：免费本地盯盘；每5分钟先完成AiCoin截图，再分析BTC、ETH和当前选中币种；只提醒，不自动下单。")
+        self.log("Local 7.3 启动：本地量化分析 + LocModel Qwen视觉复核；每5分钟截图分析；只提醒，不自动下单。请先点击‘读取模型’选择Qwen模型。")
         self.after(500, self.find_aicoin_window)
 
     def _build_ui(self):
@@ -213,6 +219,15 @@ class LocalWatcher(tk.Tk):
         ttk.Button(top,text="查找 AiCoin",command=self.find_aicoin_window).pack(side="left",padx=3)
         ttk.Button(top,text="截图（自动隐藏本软件）",command=self.capture_window).pack(side="left",padx=3)
         ttk.Button(top,text="截图目录",command=self.open_capture_dir).pack(side="left",padx=3)
+
+        qbar=tk.Frame(self,bg="#111c2e",padx=10,pady=(0,9));qbar.pack(fill="x")
+        tk.Label(qbar,text="Qwen API",bg="#111c2e",fg="white").pack(side="left")
+        tk.Entry(qbar,textvariable=self.qwen_api_url,width=34,bg="#17243a",fg="white",insertbackground="white",relief="flat").pack(side="left",padx=6,ipady=4)
+        tk.Label(qbar,text="模型",bg="#111c2e",fg="white").pack(side="left",padx=(8,2))
+        self.qwen_model_box=ttk.Combobox(qbar,textvariable=self.qwen_model_var,width=30,state="readonly")
+        self.qwen_model_box.pack(side="left",padx=4)
+        ttk.Button(qbar,text="读取模型",command=self.refresh_qwen_models).pack(side="left",padx=3)
+        ttk.Checkbutton(qbar,text="启用Qwen截图分析",variable=self.qwen_enabled_var).pack(side="left",padx=5)
 
         state=tk.Frame(self,bg="#162338",padx=10,pady=8);state.pack(fill="x")
         for var in (self.status_var,self.monitor_var,self.window_var,self.capture_var):
@@ -325,7 +340,30 @@ class LocalWatcher(tk.Tk):
         if not capture_ok:
             self.log("本轮截图未成功，跳过自动分析，避免把旧截图误认为当前盘面。")
             return
-        self._background("五分钟三币种分析",self.analyse_watchlist)
+        model=self.qwen_model_var.get().strip()
+        qwen_enabled=bool(self.qwen_enabled_var.get())
+        capture_path=self.latest_capture_path
+        self._background("五分钟三币种分析",lambda:self.analyse_watchlist(capture_path,model,qwen_enabled))
+
+    def refresh_qwen_models(self):
+        base=self.qwen_api_url.get().strip().rstrip("/")
+        def work():
+            try:
+                models=QwenVisionClient(base).list_models()
+                ids=[str(item.get("id","")).strip() for item in models if isinstance(item,dict) and item.get("id")]
+                if not ids:
+                    raise QwenVisionError("LocModel没有返回可用模型ID")
+                def update():
+                    self.qwen_model_box["values"]=ids
+                    current=self.qwen_model_var.get().strip()
+                    if current not in ids:
+                        preferred=next((x for x in ids if "qwen" in x.lower()),ids[0])
+                        self.qwen_model_var.set(preferred)
+                    self.log("LocModel连接成功，模型列表："+", ".join(ids))
+                self.after(0,update)
+            except Exception as exc:
+                self.after(0,lambda e=exc:self.log(f"Qwen连接失败：{type(e).__name__}: {e}"))
+        threading.Thread(target=work,daemon=True).start()
 
     def selected_contract_from_title(self):
         # Use the window reference cached on the UI thread; do not call Tk UI methods here.
@@ -336,12 +374,13 @@ class LocalWatcher(tk.Tk):
             self.selected_contract=candidate
             return candidate
         return self.selected_contract
-    def analyse_watchlist(self):
+    def analyse_watchlist(self, capture_path=None, qwen_model="", qwen_enabled=False):
         selected=self.selected_contract_from_title()
         symbols=["BTC_USDT","ETH_USDT"]
         if selected and selected not in symbols:symbols.append(selected)
         report=[f"===== {datetime.now():%Y-%m-%d %H:%M:%S} 五分钟盯盘报告 =====",
                 "分析对象：BTC、ETH"+(f"、当前选择 {selected}" if selected else "；未能从AiCoin窗口标题识别当前币种")]
+        quant_results={}
         for symbol in symbols:
             if not self.running:break
             try:
@@ -353,6 +392,7 @@ class LocalWatcher(tk.Tk):
                 if not result:
                     report.append(f"{symbol}: K线数量不足或数据无效，跳过，不生成交易建议。")
                     continue
+                quant_results[symbol]=result
                 long_score=result.get("long",0);short_score=result.get("short",0)
                 side=result.get("side")
                 advice=("达到做多评分门槛，仍需核对实时价格和止损" if side=="LONG" else
@@ -366,7 +406,28 @@ class LocalWatcher(tk.Tk):
             except Exception as exc:
                 report.append(f"{symbol}: 数据读取失败（{type(exc).__name__}: {exc}），本轮不作判断。")
             time.sleep(REQUEST_GAP)
-        report.append("说明：本报告使用Gate K线技术指标，不是视觉模型对截图的自动读图；不读取真实账户持仓，不自动下单。")
+        if qwen_enabled and capture_path and qwen_model:
+            try:
+                visual_symbol=selected or "AiCoin当前图表"
+                visual_data=quant_results.get(selected or "", {})
+                visual=QwenVisionClient(self.qwen_api_url.get().strip()).analyze_chart(capture_path,qwen_model,visual_symbol,visual_data)
+                details=visual.get("analysis",{})
+                report.append("\n===== Qwen3.5 4B 本地视觉分析 =====")
+                report.append("图表趋势：{} | 视觉倾向：{} | 置信度：{}".format(details.get("trend","未知"),details.get("visual_bias","未知"),details.get("confidence","未知")))
+                report.append("K线结构："+str(details.get("candle_structure","未识别")))
+                report.append("均线观察：{} | 成交量：{}".format(details.get("ema_observation","未识别"),details.get("volume_observation","未识别")))
+                report.append("MACD：{} | RSI：{}".format(details.get("macd_observation","未识别"),details.get("rsi_observation","未识别")))
+                report.append("总结："+str(details.get("summary","无")))
+                if details.get("conflicts"):report.append("视觉冲突："+json.dumps(details.get("conflicts"),ensure_ascii=False))
+                if details.get("limitations"):report.append("识别限制："+json.dumps(details.get("limitations"),ensure_ascii=False))
+                report.append("注意：Qwen只提供视觉复核，不得单独触发交易信号或覆盖量化风险规则。")
+            except Exception as exc:
+                report.append("Qwen视觉分析失败：{}: {}。本轮保留量化分析，不采用视觉结论。".format(type(exc).__name__,exc))
+        elif qwen_enabled:
+            report.append("Qwen视觉分析未执行：尚未选择模型或本轮截图路径不可用。")
+        else:
+            report.append("Qwen视觉分析已关闭；本轮仅使用Gate行情API量化数据。")
+        report.append("说明：BTC、ETH和候选合约由Gate K线计算；Qwen只分析AiCoin当前截图对应的图表，不读取真实账户持仓，不自动下单。")
         content="\n".join(report)
         stamp=datetime.now().strftime("%Y%m%d_%H%M%S")
         report_dir=APP_DIR/"reports"
@@ -560,6 +621,7 @@ class LocalWatcher(tk.Tk):
             path=CAPTURE_DIR/"latest.png"
             shot.save(archive)
             shot.save(path)
+            self.latest_capture_path=str(path)
             removed=self.cleanup_capture_dir()
             self.capture_var.set(f"截图成功 · {datetime.now():%H:%M:%S}")
             self.log(f"已保存AiCoin窗口截图：{archive}；最新截图：{path}；清理旧截图 {removed} 个")
