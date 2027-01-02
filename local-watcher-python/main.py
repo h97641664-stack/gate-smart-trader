@@ -170,7 +170,7 @@ def analyse(candles15, candles60):
 class LocalWatcher(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Gate Smart Trader Local 7.0 · 实时监控")
+        self.title("Gate Smart Trader Local 7.2 · 免费本地盯盘")
         self.geometry("1450x900")
         self.minsize(1120, 720)
         self.configure(bg="#0b1220")
@@ -196,7 +196,7 @@ class LocalWatcher(tk.Tk):
         self.last_review = 0.0
         self.selected_contract = None
         self._build_ui()
-        self.log("Local 7.0 启动：Gate 公共行情主监控 + AiCoin 辅助；只提醒，不自动下单。")
+        self.log("Local 7.2 启动：免费本地盯盘；每5分钟先完成AiCoin截图，再分析BTC、ETH和当前选中币种；只提醒，不自动下单。")
         self.after(500, self.find_aicoin_window)
 
     def _build_ui(self):
@@ -314,10 +314,18 @@ class LocalWatcher(tk.Tk):
     def run_periodic_review(self):
         self.review_job=None
         if not self.running:return
-        self.capture_window()
-        self._background("五分钟三币种分析",self.analyse_watchlist)
+        # Start analysis only after the screenshot callback confirms the image was saved.
+        self.capture_window(on_complete=lambda ok: self._start_review_analysis(ok), silent=True)
         self.last_review=time.time()
         self.review_job=self.after(REVIEW_INTERVAL*1000,self.run_periodic_review)
+
+    def _start_review_analysis(self, capture_ok):
+        if not self.running:
+            return
+        if not capture_ok:
+            self.log("本轮截图未成功，跳过自动分析，避免把旧截图误认为当前盘面。")
+            return
+        self._background("五分钟三币种分析",self.analyse_watchlist)
 
     def selected_contract_from_title(self):
         # Use the window reference cached on the UI thread; do not call Tk UI methods here.
@@ -516,20 +524,28 @@ class LocalWatcher(tk.Tk):
                 self.log("未找到AiCoin.exe主窗口。")
         except Exception as exc:self.log(f"窗口检测失败：{exc!r}")
 
-    def capture_window(self):
+    def capture_window(self, on_complete=None, silent=False):
         self.find_aicoin_window()
         win=self.aicoin_window
         if not win:
-            messagebox.showwarning("未找到窗口","请打开AiCoin客户端并保持未最小化。");return
+            self.capture_var.set("截图失败：未找到AiCoin")
+            if not silent:
+                messagebox.showwarning("未找到窗口","请打开AiCoin客户端并保持未最小化。")
+            if on_complete:
+                on_complete(False)
+            return
         if win.isMinimized:
-            self.capture_var.set("截图暂停：AiCoin已最小化");return
+            self.capture_var.set("截图暂停：AiCoin已最小化")
+            if on_complete:
+                on_complete(False)
+            return
         self.capture_var.set("截图中：正在隐藏本软件并激活AiCoin…")
         self.withdraw()
         try:win.activate()
         except Exception:pass
-        self.after(650,lambda:self._finish_capture(win))
+        self.after(650,lambda:self._finish_capture(win,on_complete))
 
-    def _finish_capture(self,win):
+    def _finish_capture(self,win,on_complete=None):
         try:
             if win.isMinimized:raise RuntimeError("AiCoin窗口已最小化")
             # The local assistant is withdrawn before screen capture, so it cannot appear in the image.
@@ -547,12 +563,16 @@ class LocalWatcher(tk.Tk):
             removed=self.cleanup_capture_dir()
             self.capture_var.set(f"截图成功 · {datetime.now():%H:%M:%S}")
             self.log(f"已保存AiCoin窗口截图：{archive}；最新截图：{path}；清理旧截图 {removed} 个")
+            capture_ok=True
         except Exception as exc:
+            capture_ok=False
             self.capture_var.set("截图失败")
             self.log(f"截图异常：{type(exc).__name__}: {exc}")
         finally:
             self.deiconify()
             self.lift()
+            if on_complete:
+                on_complete(capture_ok)
 
     def cleanup_capture_dir(self):
         CAPTURE_DIR.mkdir(parents=True,exist_ok=True)
