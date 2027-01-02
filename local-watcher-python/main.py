@@ -23,10 +23,12 @@ GATE_API = "https://gate-smart-trader.pages.dev/api/market"
 AICOIN_API = "https://gate-smart-trader.pages.dev/api/aicoin"
 APP_DIR = Path.home() / "AppData" / "Local" / "GateSmartTrader"
 CAPTURE_DIR = APP_DIR / "captures"
-TICKER_INTERVAL = 10
-SCAN_INTERVAL = 75
+TICKER_INTERVAL = 15
+SCAN_INTERVAL = 180
 MAX_CANDLES = 120
-MAX_SYMBOLS = 8
+MAX_SYMBOLS = 3
+REQUEST_GAP = 2.5
+RETRY_429_DELAYS = (15, 30)
 RISK_USDT = 1.5
 MAX_LEVERAGE = 5
 COOLDOWN_SECONDS = 1800
@@ -184,6 +186,8 @@ class LocalWatcher(tk.Tk):
         self.signals = {}
         self.cooldowns = {}
         self.alerts = []
+        self.last_request_at = 0.0
+        self.request_lock = threading.Lock()
         self._build_ui()
         self.log("Local 7.0 启动：Gate 公共行情主监控 + AiCoin 辅助；只提醒，不自动下单。")
         self.after(500, self.find_aicoin_window)
@@ -230,12 +234,34 @@ class LocalWatcher(tk.Tk):
     def _request(self,base,params):
         if not base.startswith("https://"):raise ValueError("API 必须使用 HTTPS")
         url=base+"?"+urlencode(params)
-        cmd=["curl.exe","--http1.1","--silent","--show-error","--fail","--connect-timeout","8","--max-time","18",url]
-        result=subprocess.run(cmd,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=22,
-                              creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-        if result.returncode:raise RuntimeError(f"curl退出码{result.returncode}: {(result.stderr or result.stdout)[:500]}")
-        try:return json.loads(result.stdout)
-        except json.JSONDecodeError as exc:raise RuntimeError("API返回非JSON: "+result.stdout[:300]) from exc
+        # Serialize requests and enforce a minimum gap so concurrent UI checks cannot burst the API.
+        with self.request_lock:
+            wait=REQUEST_GAP-(time.time()-self.last_request_at)
+            if wait>0:time.sleep(wait)
+            delays=(0,)+RETRY_429_DELAYS
+            last_error=None
+            for attempt,delay in enumerate(delays):
+                if delay:time.sleep(delay)
+                cmd=["curl.exe","--http1.1","--silent","--show-error","--fail","--connect-timeout","12","--max-time","25",url]
+                try:
+                    result=subprocess.run(cmd,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=30,
+                                          creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+                    self.last_request_at=time.time()
+                    if result.returncode:
+                        detail=(result.stderr or result.stdout or "curl请求失败").strip()
+                        last_error=RuntimeError(f"curl退出码{result.returncode}: {detail[:500]}")
+                        # Retry only rate-limit and transient timeout/server errors.
+                        if "429" in detail or "timed out" in detail.lower() or "curl: (7)" in detail:
+                            continue
+                        raise last_error
+                    try:return json.loads(result.stdout)
+                    except json.JSONDecodeError as exc:raise RuntimeError("API返回非JSON: "+result.stdout[:300]) from exc
+                except subprocess.TimeoutExpired as exc:
+                    self.last_request_at=time.time()
+                    last_error=RuntimeError("curl请求超时")
+                    if attempt < len(delays)-1:continue
+                    raise last_error from exc
+            raise last_error or RuntimeError("API请求失败")
 
     def _gate(self,params):return self._request(self.api_base,params)
     def check_api(self):
@@ -259,8 +285,8 @@ class LocalWatcher(tk.Tk):
         if self.running:return
         self.api_base = self.api_url.get().strip().rstrip("/")
         self.running=True
-        self.monitor_var.set("实时监控运行中 · 10秒行情 / 75秒策略扫描")
-        self.log("实时监控已启动。信号需达到85分；不满足条件不会强行开仓。")
+        self.monitor_var.set("实时监控运行中 · 15秒行情 / 3分钟策略扫描（限流保护）")
+        self.log("实时监控已启动。行情每15秒刷新；最多扫描3个高成交额合约，每3分钟扫描一次；请求串行限流保护已启用。信号需达到85分。")
         self.worker=threading.Thread(target=self.monitor_loop,daemon=True);self.worker.start()
 
     def stop_monitor(self):
@@ -320,7 +346,7 @@ class LocalWatcher(tk.Tk):
                     if result.get("side"):self.raise_signal(result)
             except Exception as exc:
                 self.after(0,lambda s=symbol,e=exc:self.log(f"{s} K线读取失败：{e}"))
-            time.sleep(0.35)
+            time.sleep(REQUEST_GAP)
         self.after(0,lambda:self.apply_scan(found))
         self.after(0,lambda:self.log(f"策略扫描完成：检查 {len(candidates)} 个高成交额合约，发现 {sum(1 for x in found.values() if x.get('side'))} 个达标信号。"))
 
@@ -441,10 +467,8 @@ class LocalWatcher(tk.Tk):
             CAPTURE_DIR.mkdir(parents=True,exist_ok=True)
             shot=pyautogui.screenshot(region=(left,top,right-left,bottom-top))
             path=CAPTURE_DIR/"latest.png";shot.save(path)
-            shot.thumbnail((1100,680));self._photo=ImageTk.PhotoImage(shot)
-            self.preview.configure(image=self._photo,text="")
             self.capture_var.set(f"截图成功 · {datetime.now():%H:%M:%S}")
-            self.log(f"已保存AiCoin窗口截图（本软件已隐藏）：{path}")
+            self.log(f"已保存AiCoin窗口截图（本软件已隐藏，未嵌入本软件预览）：{path}")
         except Exception as exc:
             self.capture_var.set("截图失败")
             self.log(f"截图异常：{type(exc).__name__}: {exc}")
