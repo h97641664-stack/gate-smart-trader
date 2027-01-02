@@ -13,9 +13,9 @@ run.bat
 
 ## Local 7.3 新增：Qwen视觉接入
 - 通过LocModel的OpenAI兼容接口读取`/v1/models`模型列表，用户在界面选择实际模型ID。
-- 使用`/v1/chat/completions`多模态消息，将AiCoin截图以JPEG data URL发送给本地Qwen。
-- 截图最长边缩放到1600像素，降低GTX 1660 3GB的图像输入压力。
-- Qwen输出结构化JSON：趋势、周期、可见币种、K线结构、均线观察、成交量、MACD、RSI、支撑阻力、形态、视觉倾向、置信度和识别限制。
+- 使用`/v1/chat/completions`多模态消息，将AiCoin截图以JPEG data URL发送给本地Qwen；优先使用SSE流式接收，非流式响应自动兼容回退。
+- 截图最长边缩放到768像素，并压缩为JPEG，降低GTX 1660 3GB的图像输入压力。
+- 单次输出上限调整为240 tokens，温度0.1；连接超时15秒、生成读取超时最长600秒，减少冗长输出和中途断流。\n- Qwen输出结构化JSON：趋势、周期、可见币种、K线结构、均线观察、成交量、MACD、RSI、支撑阻力、形态、视觉倾向、置信度和识别限制。
 - Qwen只分析AiCoin当前截图对应的图表；BTC、ETH及市场候选仍由Gate K线量化模块分析。
 - Qwen结论作为视觉复核和解释，不可单独触发交易信号，不得覆盖Python量化结果和风险规则。
 - Qwen请求失败或输出格式异常时，保留本轮量化报告，并明确记录视觉分析失败。
