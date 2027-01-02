@@ -17,7 +17,9 @@ AiCoin API：`https://gate-smart-trader.pages.dev/api/aicoin`
 - 策略条件：EMA20/EMA50、MACD柱体、RSI、近20根K线突破、成交量放大；1h趋势作为过滤条件。
 - 评分达到 85 分才产生候选信号；提示参考入场、止损、TP1、TP2和风险预算。
 - 对信号参考价持续监控止损/止盈触发，并提供桌面提醒。
-- 截图前自动隐藏本地助手、激活AiCoin主窗口，避免助手窗口遮挡K线并被截入。
+- 启动实时监控后每 5 分钟自动截取 AiCoin 主窗口，并自动隐藏本地助手，避免助手窗口遮挡K线并被截入。
+- 截图保存到 `%LOCALAPPDATA%\\GateSmartTrader\\captures`，同时保留 `latest.png` 和带时间戳的历史截图；目录超过 250 MB 或历史截图超过 120 张时，自动删除最旧的历史截图。
+- 每 5 分钟生成 BTC、ETH 和 AiCoin 窗口标题识别出的当前合约分析报告，保存到 `%LOCALAPPDATA%\\GateSmartTrader\\reports`。报告使用 Gate 的 15m/1h K线计算技术评分。
 - API通过Windows curl.exe + HTTP/1.1访问，保留系统TLS证书验证；遇到429或短暂超时会按15/30秒退避重试。
 
 ## 重要限制
@@ -31,4 +33,4 @@ AiCoin API：`https://gate-smart-trader.pages.dev/api/aicoin`
 - 单笔风险预算默认1.5 USDT、杠杆上限显示为5x；仓位数值是估算，不含全部手续费、资金费率与滑点，需自行复核。
 
 ## 截图
-点击“截图（自动隐藏本软件）”。程序会隐藏自身并激活AiCoin主窗口，截取AiCoin窗口范围，随后恢复本地助手；截图仅保存为 latest.png，不再尝试写入旧版预览控件。AiCoin窗口应保持打开且未最小化。
+手动点击截图按钮可立即截图；启动实时监控后每 5 分钟也会自动截图。截图目录为 `%LOCALAPPDATA%\\GateSmartTrader\\captures`，包含 `latest.png` 和历史时间戳图片。目录超过 250 MB 或历史图片超过 120 张时，自动从最旧图片开始清理。分析报告位于 `%LOCALAPPDATA%\\GateSmartTrader\\reports`。AiCoin窗口应保持打开、未最小化，并尽量让当前合约显示在窗口标题中。截图会自动归档，但本版本不具备视觉模型读图能力；分析报告来自 Gate K线数据，不应误认为已自动识别截图中的指标或盘口。
