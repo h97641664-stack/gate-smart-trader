@@ -251,7 +251,12 @@ class LocalWatcher(tk.Tk):
                         detail=(result.stderr or result.stdout or "curl请求失败").strip()
                         last_error=RuntimeError(f"curl退出码{result.returncode}: {detail[:500]}")
                         # Retry only rate-limit and transient timeout/server errors.
-                        if "429" in detail or "timed out" in detail.lower() or "curl: (7)" in detail:
+                        lower_detail=detail.lower()
+                        transient=("429" in detail or "timed out" in lower_detail or
+                                   "curl: (7)" in lower_detail or "curl: (35)" in lower_detail or
+                                   "curl: (56)" in lower_detail or "recv failure" in lower_detail or
+                                   "connection was reset" in lower_detail or "connection reset" in lower_detail)
+                        if transient:
                             continue
                         raise last_error
                     try:return json.loads(result.stdout)
