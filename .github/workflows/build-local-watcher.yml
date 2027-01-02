@@ -1,0 +1,22 @@
+name: Build Gate Smart Trader Local
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'local-watcher/**'
+      - '.github/workflows/build-local-watcher.yml'
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish single-file Windows app
+        run: dotnet publish local-watcher/GateSmartTrader.Local.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/GateSmartTrader.Local
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GateSmartTrader-Local-6.0.1-win-x64
+          path: artifacts/GateSmartTrader.Local/GateSmartTrader.Local.exe
+          if-no-files-found: error
