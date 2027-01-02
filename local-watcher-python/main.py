@@ -5,6 +5,7 @@ from ctypes import wintypes
 import json
 import math
 import os
+import re
 import subprocess
 import threading
 import time
@@ -32,6 +33,9 @@ RETRY_429_DELAYS = (15, 30)
 RISK_USDT = 1.5
 MAX_LEVERAGE = 5
 COOLDOWN_SECONDS = 1800
+REVIEW_INTERVAL = 300
+CAPTURE_MAX_BYTES = 250 * 1024 * 1024
+CAPTURE_MAX_FILES = 120
 
 
 def _window_process_name(hwnd: int) -> str:
@@ -188,6 +192,9 @@ class LocalWatcher(tk.Tk):
         self.alerts = []
         self.last_request_at = 0.0
         self.request_lock = threading.Lock()
+        self.review_job = None
+        self.last_review = 0.0
+        self.selected_contract = None
         self._build_ui()
         self.log("Local 7.0 启动：Gate 公共行情主监控 + AiCoin 辅助；只提醒，不自动下单。")
         self.after(500, self.find_aicoin_window)
@@ -293,11 +300,73 @@ class LocalWatcher(tk.Tk):
         self.monitor_var.set("实时监控运行中 · 15秒行情 / 3分钟策略扫描（限流保护）")
         self.log("实时监控已启动。行情每15秒刷新；最多扫描3个高成交额合约，每3分钟扫描一次；请求串行限流保护已启用。信号需达到85分。")
         self.worker=threading.Thread(target=self.monitor_loop,daemon=True);self.worker.start()
+        self.review_job=self.after(1500,self.run_periodic_review)
 
     def stop_monitor(self):
         self.running=False
+        if self.review_job:
+            try:self.after_cancel(self.review_job)
+            except Exception:pass
+            self.review_job=None
         self.monitor_var.set("监控已停止")
         self.log("用户停止实时监控。")
+
+    def run_periodic_review(self):
+        self.review_job=None
+        if not self.running:return
+        self.capture_window()
+        self._background("五分钟三币种分析",self.analyse_watchlist)
+        self.last_review=time.time()
+        self.review_job=self.after(REVIEW_INTERVAL*1000,self.run_periodic_review)
+
+    def selected_contract_from_title(self):
+        self.find_aicoin_window()
+        title=(self.aicoin_window.title if self.aicoin_window else "")
+        match=re.search(r"([A-Z0-9]{2,20})\\s*/\\s*USDT",title.upper())
+        if match:
+            candidate=match.group(1)+"_USDT"
+            self.selected_contract=candidate
+            return candidate
+        return self.selected_contract
+
+    def analyse_watchlist(self):
+        selected=self.selected_contract_from_title()
+        symbols=["BTC_USDT","ETH_USDT"]
+        if selected and selected not in symbols:symbols.append(selected)
+        report=[f"===== {datetime.now():%Y-%m-%d %H:%M:%S} 五分钟盯盘报告 =====",
+                "分析对象：BTC、ETH"+(f"、当前选择 {selected}" if selected else "；未能从AiCoin窗口标题识别当前币种")]
+        for symbol in symbols:
+            if not self.running:break
+            try:
+                c15=parse_candles(self._gate({"type":"candles","contract":symbol,"interval":"15m","limit":MAX_CANDLES}))
+                c1h=parse_candles(self._gate({"type":"candles","contract":symbol,"interval":"1h","limit":MAX_CANDLES}))
+                result=analyse(c15[:-1],c1h[:-1])
+                ticker=self.tickers.get(symbol,{})
+                price=ticker.get("last") or (c15[-1]["c"] if c15 else 0)
+                if not result:
+                    report.append(f"{symbol}: K线数量不足或数据无效，跳过，不生成交易建议。")
+                    continue
+                long_score=result.get("long",0);short_score=result.get("short",0)
+                side=result.get("side")
+                advice=("达到做多评分门槛，仍需核对实时价格和止损" if side=="LONG" else
+                        "达到做空评分门槛，仍需核对实时价格和止损" if side=="SHORT" else
+                        "暂不入场，等待条件进一步确认")
+                line=(f"{symbol} | 价格 {self.fmt(price)} | 多头 {long_score}/100 | 空头 {short_score}/100 | "
+                      f"RSI {result.get('rsi'):.1f} | 量比 {result.get('vol',0):.2f}x | 建议：{advice}")
+                if side:
+                    line+=f" | 参考入场 {self.fmt(result['price'])} 止损 {self.fmt(result['stop'])} TP1 {self.fmt(result['tp1'])} TP2 {self.fmt(result['tp2'])}"
+                report.append(line)
+            except Exception as exc:
+                report.append(f"{symbol}: 数据读取失败（{type(exc).__name__}: {exc}），本轮不作判断。")
+            time.sleep(REQUEST_GAP)
+        report.append("说明：本报告使用Gate K线技术指标，不是视觉模型对截图的自动读图；不读取真实账户持仓，不自动下单。")
+        content="\n".join(report)
+        stamp=datetime.now().strftime("%Y%m%d_%H%M%S")
+        report_dir=APP_DIR/"reports"
+        report_dir.mkdir(parents=True,exist_ok=True)
+        (report_dir/f"watch_{stamp}.txt").write_text(content,encoding="utf-8")
+        self.after(0,lambda msg=content:self.log(msg))
+        return content
 
     def monitor_loop(self):
         while self.running:
@@ -471,15 +540,33 @@ class LocalWatcher(tk.Tk):
             if right<=left or bottom<=top:raise RuntimeError("AiCoin窗口不在主屏幕可采集区域")
             CAPTURE_DIR.mkdir(parents=True,exist_ok=True)
             shot=pyautogui.screenshot(region=(left,top,right-left,bottom-top))
-            path=CAPTURE_DIR/"latest.png";shot.save(path)
+            stamp=datetime.now().strftime("%Y%m%d_%H%M%S")
+            archive=CAPTURE_DIR/f"aicoin_{stamp}.png"
+            path=CAPTURE_DIR/"latest.png"
+            shot.save(archive)
+            shot.save(path)
+            removed=self.cleanup_capture_dir()
             self.capture_var.set(f"截图成功 · {datetime.now():%H:%M:%S}")
-            self.log(f"已保存AiCoin窗口截图（本软件已隐藏，未嵌入本软件预览）：{path}")
+            self.log(f"已保存AiCoin窗口截图：{archive}；最新截图：{path}；清理旧截图 {removed} 个")
         except Exception as exc:
             self.capture_var.set("截图失败")
             self.log(f"截图异常：{type(exc).__name__}: {exc}")
         finally:
             self.deiconify()
             self.lift()
+
+    def cleanup_capture_dir(self):
+        CAPTURE_DIR.mkdir(parents=True,exist_ok=True)
+        files=sorted((p for p in CAPTURE_DIR.glob("aicoin_*.png") if p.is_file()),key=lambda p:p.stat().st_mtime)
+        removed=0
+        def total_size():
+            return sum(p.stat().st_size for p in CAPTURE_DIR.iterdir() if p.is_file())
+        while files and (total_size()>CAPTURE_MAX_BYTES or len(files)+1>CAPTURE_MAX_FILES):
+            oldest=files.pop(0)
+            try:
+                oldest.unlink();removed+=1
+            except OSError:break
+        return removed
 
     def open_capture_dir(self):
         CAPTURE_DIR.mkdir(parents=True,exist_ok=True);os.startfile(str(CAPTURE_DIR))
