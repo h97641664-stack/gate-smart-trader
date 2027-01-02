@@ -227,6 +227,7 @@ class LocalWatcher(tk.Tk):
         self.qwen_model_box=ttk.Combobox(qbar,textvariable=self.qwen_model_var,width=30,state="readonly")
         self.qwen_model_box.pack(side="left",padx=4)
         ttk.Button(qbar,text="读取模型",command=self.refresh_qwen_models).pack(side="left",padx=3)
+        ttk.Button(qbar,text="测试截图分析",command=self.test_qwen_vision).pack(side="left",padx=3)
         ttk.Checkbutton(qbar,text="启用Qwen截图分析",variable=self.qwen_enabled_var).pack(side="left",padx=5)
 
         state=tk.Frame(self,bg="#162338",padx=10,pady=8);state.pack(fill="x")
@@ -375,6 +376,37 @@ class LocalWatcher(tk.Tk):
             self.selected_contract=candidate
             return candidate
         return self.selected_contract
+    def test_qwen_vision(self):
+        model=self.qwen_model_var.get().strip()
+        base=self.qwen_api_url.get().strip().rstrip("/")
+        if not model:
+            messagebox.showwarning("尚未选择模型","请先点击‘读取模型’，然后选择Qwen3.5 4B模型。")
+            return
+        self.log("开始Qwen视觉接口测试：正在截取AiCoin窗口…")
+        self.capture_window(on_complete=lambda ok:self._run_manual_qwen_test(ok,model,base),silent=False)
+
+    def _run_manual_qwen_test(self,capture_ok,model,base):
+        if not capture_ok or not self.latest_capture_path:
+            self.log("Qwen测试取消：未能取得最新AiCoin截图。")
+            return
+        capture_path=self.latest_capture_path
+        symbol=self.selected_contract_from_title() or "AiCoin当前图表"
+        def work():
+            try:
+                result=QwenVisionClient(base).analyze_chart(capture_path,model,symbol,{})
+                details=result.get("analysis",{})
+                summary=("Qwen视觉测试成功 | 模型："+model+
+                         " | 趋势："+str(details.get("trend","未知"))+
+                         " | 倾向："+str(details.get("visual_bias","未知"))+
+                         " | 置信度："+str(details.get("confidence","未知"))+
+                         " | 总结："+str(details.get("summary","无")))
+                self.after(0,lambda msg=summary:self.log(msg))
+                if result.get("parse_warning"):
+                    self.after(0,lambda:self.log("提示：模型没有返回标准JSON，后续可优化提示词或LocModel兼容设置。"))
+            except Exception as exc:
+                self.after(0,lambda e=exc:self.log(f"Qwen视觉测试失败：{type(e).__name__}: {e}"))
+        threading.Thread(target=work,daemon=True).start()
+
     def analyse_watchlist(self, capture_path=None, qwen_model="", qwen_enabled=False, qwen_api_url="http://127.0.0.1:8686/v1"):
         selected=self.selected_contract_from_title()
         symbols=["BTC_USDT","ETH_USDT"]
