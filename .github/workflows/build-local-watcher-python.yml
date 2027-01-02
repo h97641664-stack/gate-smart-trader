@@ -17,9 +17,9 @@ jobs:
         run: python -m pip install -r local-watcher-python/requirements.txt
       - name: Build Windows executable
         working-directory: local-watcher-python
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name GateSmartTrader-Local-6.1 main.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name GateSmartTrader-Local-7.2 main.py
       - uses: actions/upload-artifact@v4
         with:
-          name: GateSmartTrader-Local-6.1-Python-win-x64
-          path: local-watcher-python/dist/GateSmartTrader-Local-6.1.exe
+          name: GateSmartTrader-Local-7.2-Python-win-x64
+          path: local-watcher-python/dist/GateSmartTrader-Local-7.2.exe
           if-no-files-found: error
