@@ -17,7 +17,7 @@ class QwenVisionError(RuntimeError):
 class QwenVisionClient:
     """OpenAI-compatible local vision client for LocModel."""
 
-    def __init__(self, base_url: str = "http://127.0.0.1:8686/v1", timeout: int = 420):
+    def __init__(self, base_url: str = "http://127.0.0.1:8686/v1", timeout: int = 600):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
@@ -37,16 +37,14 @@ class QwenVisionClient:
         return data
 
     @staticmethod
-    def _image_data_url(image_path: str | Path, max_width: int = 1024) -> str:
+    def _image_data_url(image_path: str | Path, max_side: int = 768) -> str:
         path = Path(image_path)
         if not path.is_file():
             raise QwenVisionError(f"截图不存在：{path}")
         try:
             with Image.open(path) as source:
                 image = source.convert("RGB")
-                if image.width > max_width:
-                    height = round(image.height * max_width / image.width)
-                    image = image.resize((max_width, height), Image.Resampling.LANCZOS)
+                image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
                 buffer = io.BytesIO()
                 image.save(buffer, format="JPEG", quality=78, optimize=True)
                 encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
@@ -84,8 +82,8 @@ class QwenVisionClient:
         payload = {
             "model": model.strip(),
             "temperature": 0.1,
-            "max_tokens": 500,
-            "stream": False,
+            "max_tokens": 240,
+            "stream": True,
             "messages": [
                 instructions,
                 {
@@ -102,9 +100,41 @@ class QwenVisionClient:
                 self.base_url + "/chat/completions",
                 json=payload,
                 timeout=(15, self.timeout),
+                stream=True,
             )
             response.raise_for_status()
-            result = response.json()
+            content_type = response.headers.get("Content-Type", "").lower()
+            if "text/event-stream" in content_type:
+                chunks: list[str] = []
+                for line in response.iter_lines(decode_unicode=True):
+                    if not line:
+                        continue
+                    if isinstance(line, bytes):
+                        line = line.decode("utf-8", errors="replace")
+                    line = line.strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        event = json.loads(data)
+                    except ValueError:
+                        continue
+                    choices = event.get("choices", []) if isinstance(event, dict) else []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta", {}) or {}
+                    piece = delta.get("content", "")
+                    if isinstance(piece, list):
+                        piece = "".join(
+                            part.get("text", "") for part in piece if isinstance(part, dict)
+                        )
+                    if isinstance(piece, str) and piece:
+                        chunks.append(piece)
+                result = {"choices": [{"message": {"content": "".join(chunks)}}]}
+            else:
+                result = response.json()
         except requests.Timeout as exc:
             raise QwenVisionError("Qwen视觉分析超时，请检查模型是否仍在运行") from exc
         except requests.RequestException as exc:
